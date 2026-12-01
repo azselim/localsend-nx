@@ -1,0 +1,291 @@
+// Renders the UI on a desktop machine and saves screenshots of staged screens.
+//
+//   LSNX_DATA=/tmp/ui LSNX_BROWSE=/tmp/files build-host/localsend-ui <output-dir>
+
+#include <arpa/inet.h>
+#include <atomic>
+#include <csignal>
+#include <cstdio>
+#include <cstring>
+#include <netinet/in.h>
+#include <png.h>
+#include <sys/socket.h>
+#include <thread>
+#include <unistd.h>
+
+#include "app.hpp"
+#include "core.hpp"
+#include "http.hpp"
+#include "json.hpp"
+#include "util.hpp"
+
+namespace {
+
+class HostServices : public ui::Services {
+public:
+    bool editText(const std::string& header, const std::string&, std::string& out, size_t, bool) override {
+        printf("keyboard: %s\n", header.c_str());
+        out = "Hello from the Switch";
+        return true;
+    }
+};
+
+std::vector<uint32_t> g_pixels(ui::kScreenW * ui::kScreenH);
+
+void savePng(const std::string& path) {
+    png_image image;
+    memset(&image, 0, sizeof(image));
+    image.version = PNG_IMAGE_VERSION;
+    image.width = ui::kScreenW;
+    image.height = ui::kScreenH;
+    image.format = PNG_FORMAT_RGBA;
+    if (!png_image_write_to_file(&image, path.c_str(), 0, g_pixels.data(), 0, nullptr)) {
+        fprintf(stderr, "could not write %s\n", path.c_str());
+    } else {
+        printf("wrote %s\n", path.c_str());
+    }
+}
+
+void frame(ui::App& app, const ui::Input& in = ui::Input()) {
+    uint64_t now = plat::nowMs();
+    app.update(in, now);
+    ui::Canvas canvas(g_pixels.data(), ui::kScreenW, ui::kScreenH, ui::kScreenW);
+    app.render(canvas);
+}
+
+void press(ui::App& app, uint32_t button) {
+    ui::Input in;
+    in.down = in.held = in.repeat = button;
+    frame(app, in);
+    frame(app);
+}
+
+void announce(uint16_t port, const std::string& alias, const char* model, const char* type, const std::string& fp, uint16_t devicePort) {
+    json::Value v = json::Value::object();
+    v.set("alias", alias);
+    v.set("version", "2.2");
+    v.set("deviceModel", model);
+    v.set("deviceType", type);
+    v.set("fingerprint", fp);
+    v.set("port", int(devicePort));
+    v.set("protocol", "https");
+    v.set("announce", false);
+    std::string payload = v.dump();
+    int s = socket(AF_INET, SOCK_DGRAM, 0);
+    sockaddr_in to{};
+    to.sin_family = AF_INET;
+    to.sin_port = htons(port);
+    to.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    sendto(s, payload.data(), payload.size(), 0, reinterpret_cast<sockaddr*>(&to), sizeof(to));
+    close(s);
+}
+
+json::Value senderInfo() {
+    json::Value info = json::Value::object();
+    info.set("alias", "Adam's MacBook");
+    info.set("version", "2.2");
+    info.set("deviceModel", "macOS");
+    info.set("deviceType", "desktop");
+    info.set("fingerprint", "TESTFINGERPRINT");
+    info.set("port", 53399);
+    info.set("protocol", "http");
+    return info;
+}
+
+} // namespace
+
+// Draws the 256x256 home menu icon from the logo.
+static int makeIcon(const std::string& out) {
+    ui::Image logo;
+    if (!logo.loadPng("romfs/logo.png")) return 1;
+    std::vector<uint32_t> px(256 * 256);
+    ui::Canvas c(px.data(), 256, 256, 256);
+    c.clear(ui::rgb(0x0E1514));
+    c.fillCircle(128, 128, 104, ui::rgb(0x1B2B29));
+    c.drawImage(logo.scaled(176, 176), 40, 40);
+    png_image image;
+    memset(&image, 0, sizeof(image));
+    image.version = PNG_IMAGE_VERSION;
+    image.width = 256;
+    image.height = 256;
+    image.format = PNG_FORMAT_RGBA;
+    return png_image_write_to_file(&image, out.c_str(), 0, px.data(), 0, nullptr) ? 0 : 1;
+}
+
+int main(int argc, char** argv) {
+    signal(SIGPIPE, SIG_IGN);
+    if (argc > 2 && std::string(argv[1]) == "--icon") return makeIcon(argv[2]);
+    std::string outDir = argc > 1 ? argv[1] : "build-host/screens";
+    util::makeDirs(outDir);
+
+    ls::Core core;
+    std::string error;
+    if (!core.start(&error)) {
+        fprintf(stderr, "core start failed: %s\n", error.c_str());
+        return 1;
+    }
+    ls::Settings s = core.settings();
+    s.alias = "Mystic Pineapple";
+    s.port = 53340;
+    s.quickSave = false;
+    core.applySettings(s);
+
+    ui::Font font;
+    font.addFaceFile("/System/Library/Fonts/HelveticaNeue.ttc", 0);
+    font.addFaceFile("/System/Library/Fonts/Supplemental/Arial Unicode.ttf", 0);
+    HostServices services;
+    ui::App app(core, font, services);
+    if (!app.loadAssets("romfs")) fprintf(stderr, "logo not found\n");
+
+    plat::sleepMs(2500);
+    frame(app);
+    savePng(outDir + "/1-receive.png");
+
+    // Fake nearby devices.
+    announce(53340, "Adam's MacBook", "macOS", "desktop", "AAAA", 53317);
+    announce(53340, "Pixel 8", "Google", "mobile", "BBBB", 53317);
+    announce(53340, "Living Room PC", "Windows", "desktop", "CCCC", 53317);
+    announce(53340, "nas", "Linux", "server", "DDDD", 53317);
+    plat::sleepMs(300);
+    app.setTab(ui::App::Tab::Send);
+    frame(app);
+    savePng(outDir + "/2-send-empty-selection.png");
+
+    ls::SendItem file;
+    file.path = util::joinPath(getenv("LSNX_BROWSE") ? getenv("LSNX_BROWSE") : "/tmp", "big.bin");
+    app.addSelection(file);
+    ls::SendItem text;
+    text.isText = true;
+    text.text = "Check out this screenshot!";
+    app.addSelection(text);
+    press(app, ui::BtnRight);
+    press(app, ui::BtnDown);
+    press(app, ui::BtnDown);
+    savePng(outDir + "/3-send-with-selection.png");
+
+    app.openBrowser(getenv("LSNX_BROWSE") ? getenv("LSNX_BROWSE") : "/tmp");
+    press(app, ui::BtnDown);
+    frame(app);
+    savePng(outDir + "/4-browser.png");
+    press(app, ui::BtnPlus);
+
+    app.setTab(ui::App::Tab::Settings);
+    press(app, ui::BtnDown);
+    press(app, ui::BtnLeft);
+    savePng(outDir + "/5-settings.png");
+
+    // Incoming text message.
+    {
+        json::Value payload = json::Value::object();
+        payload.set("info", senderInfo());
+        json::Value files = json::Value::object();
+        json::Value f = json::Value::object();
+        f.set("id", "m1");
+        f.set("fileName", "m1.txt");
+        f.set("size", 60);
+        f.set("fileType", "text/plain");
+        f.set("preview", "Here is the Wi-Fi password for the guest network: correct-horse-battery-staple");
+        files.set("m1", f);
+        payload.set("files", files);
+        http::ClientRequest req;
+        req.host = "127.0.0.1";
+        req.port = 53340;
+        req.target = ls::kApiPrepareUpload;
+        req.body = payload.dump();
+        req.contentType = "application/json";
+        http::send(req);
+        plat::sleepMs(100);
+        frame(app);
+        savePng(outDir + "/6-message.png");
+        press(app, ui::BtnA);
+    }
+
+    // Incoming file request, then a slow upload to capture progress.
+    std::atomic<bool> uploadStop{false};
+    std::thread sender([&] {
+        json::Value payload = json::Value::object();
+        payload.set("info", senderInfo());
+        json::Value files = json::Value::object();
+        const char* names[] = {"IMG_2041.jpg", "IMG_2042.jpg", "Vacation video.mp4", "notes.txt", "Project report.pdf", "song.mp3"};
+        uint64_t sizes[] = {3200000, 2900000, 48000000, 1200, 840000, 6100000};
+        for (int i = 0; i < 6; i++) {
+            json::Value f = json::Value::object();
+            f.set("id", util::format("f%d", i));
+            f.set("fileName", names[i]);
+            f.set("size", (unsigned long long)sizes[i]);
+            f.set("fileType", util::mimeType(names[i]));
+            files.set(util::format("f%d", i), f);
+        }
+        payload.set("files", files);
+        http::ClientRequest req;
+        req.host = "127.0.0.1";
+        req.port = 53340;
+        req.target = ls::kApiPrepareUpload;
+        req.body = payload.dump();
+        req.contentType = "application/json";
+        req.responseTimeoutMs = -1;
+        req.cancel = &uploadStop;
+        http::ClientResponse res = http::send(req);
+        json::Value v;
+        if (!json::parse(res.body, v)) return;
+        for (int i = 0; i < 3 && !uploadStop; i++) {
+            std::string id = util::format("f%d", i);
+            http::ClientRequest up;
+            up.host = "127.0.0.1";
+            up.port = 53340;
+            up.target = std::string(ls::kApiUpload) +
+                        http::buildQuery({{"sessionId", v["sessionId"].asString()}, {"fileId", id}, {"token", v["files"][id].asString()}});
+            up.streamSize = sizes[i];
+            uint64_t sent = 0;
+            up.streamRead = [&](void* buf, size_t len) -> long {
+                if (uploadStop) return -1;
+                if (i == 2) plat::sleepMs(5);
+                size_t n = std::min<uint64_t>(len, sizes[i] - sent);
+                memset(buf, 'x', n);
+                sent += n;
+                return long(n);
+            };
+            up.cancel = &uploadStop;
+            http::send(up);
+        }
+    });
+    plat::sleepMs(300);
+    frame(app);
+    savePng(outDir + "/7-incoming-request.png");
+    press(app, ui::BtnA);
+    plat::sleepMs(1500);
+    frame(app);
+    savePng(outDir + "/8-receiving.png");
+    uploadStop = true;
+    sender.join();
+    core.cancelIncoming();
+    frame(app);
+    press(app, ui::BtnA);
+
+    // Sending to a device that never answers shows the waiting state.
+    int listener = socket(AF_INET, SOCK_STREAM, 0);
+    int one = 1;
+    setsockopt(listener, SOL_SOCKET, SO_REUSEADDR, &one, sizeof(one));
+    sockaddr_in addr{};
+    addr.sin_family = AF_INET;
+    addr.sin_port = htons(53341);
+    addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    bind(listener, reinterpret_cast<sockaddr*>(&addr), sizeof(addr));
+    listen(listener, 4);
+    ls::Device target;
+    target.ip = "127.0.0.1";
+    target.info.alias = "Adam's MacBook";
+    target.info.deviceType = ls::DeviceType::Desktop;
+    target.info.port = 53341;
+    target.info.https = false;
+    std::vector<ls::SendItem> items = {file};
+    core.startSend(target, items, &error);
+    plat::sleepMs(400);
+    frame(app);
+    savePng(outDir + "/9-send-waiting.png");
+    core.cancelSend();
+    close(listener);
+
+    core.stop();
+    return 0;
+}

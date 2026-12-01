@@ -1,0 +1,15 @@
+LocalSend NX is an unofficial client for the LocalSend protocol.
+It is not affiliated with or endorsed by the LocalSend project.
+
+This project includes or downloads the following third-party material:
+
+- LocalSend logo (romfs/logo.png, and derived assets/icon.jpg)
+  Copyright 2022-2026 Tien Do Nam
+  https://github.com/localsend/localsend
+  Licensed under the Apache License 2.0, see third_party/licenses/LocalSend-LICENSE.txt
+  "LocalSend" is a trademark of its owner.
+
+- Mbed TLS (downloaded by scripts/fetch-mbedtls.sh and compiled into the app)
+  Copyright The Mbed TLS Contributors
+  https://github.com/Mbed-TLS/mbedtls
+  Licensed under the Apache License 2.0
