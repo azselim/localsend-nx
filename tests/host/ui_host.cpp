@@ -164,6 +164,10 @@ int main(int argc, char** argv) {
     plat::sleepMs(2500);
     frame(app);
     savePng(outDir + "/1-receive.png");
+    press(app, ui::BtnRight);
+    press(app, ui::BtnUp);
+    savePng(outDir + "/1b-receive-focus.png");
+    press(app, ui::BtnB);
 
     // Fake nearby devices.
     announce(53340, "Adam's MacBook", "macOS", "desktop", "AAAA", 53317);
@@ -231,7 +235,7 @@ int main(int argc, char** argv) {
     press(app, ui::BtnLeft);
     savePng(outDir + "/5-settings.png");
     press(app, ui::BtnRight);
-    for (int i = 0; i < 13; i++) press(app, ui::BtnDown);
+    for (int i = 0; i < 14; i++) press(app, ui::BtnDown);
     press(app, ui::BtnA);
     savePng(outDir + "/5c-log.png");
     press(app, ui::BtnB);

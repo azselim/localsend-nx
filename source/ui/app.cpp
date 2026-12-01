@@ -154,12 +154,6 @@ void App::toast(const std::string& text) {
 void App::switchTab(int delta) {
     int t = (int(tab_) + delta + 3) % 3;
     tab_ = Tab(t);
-    if (tab_ == Tab::Receive) railFocus_ = true;
-}
-
-void App::toggleQuickSave() {
-    ls::Settings s = core_.settings();
-    setQuickSave(ls::QuickSave((int(s.quickSave) + 1) % 3));
 }
 
 void App::setQuickSave(ls::QuickSave mode) {
@@ -180,15 +174,6 @@ std::string App::languageLabel(const std::string& code) {
         if (l.code == currentLanguage()) name = l.name;
     }
     return code == "system" ? util::format(tr("System (%s)"), name.c_str()) : name;
-}
-
-const char* App::quickSaveLabel(ls::QuickSave mode) {
-    switch (mode) {
-        case ls::QuickSave::Off: return tr("Off");
-        case ls::QuickSave::Favorites: return tr("Favorites");
-        case ls::QuickSave::On: return tr("On");
-    }
-    return tr("Off");
 }
 
 void App::addDeviceByIp() {
@@ -388,7 +373,10 @@ void App::activateSetting(int row) {
             setLanguage(s.language);
             break;
         }
-        case RowQuickSave: toggleQuickSave(); break;
+        case RowQuickSave: setQuickSave(s.quickSave == ls::QuickSave::On ? ls::QuickSave::Off : ls::QuickSave::On); break;
+        case RowQuickSaveFavorites:
+            setQuickSave(s.quickSave == ls::QuickSave::Favorites ? ls::QuickSave::Off : ls::QuickSave::Favorites);
+            break;
         case RowRequirePin:
             if (!s.requirePin && s.pin.empty()) {
                 if (!services_.editText(tr("PIN for incoming transfers"), "", value, 16, false) || util::trim(value).empty()) break;
@@ -765,11 +753,7 @@ std::vector<App::Hint> App::hints() {
             break;
         case Ctx::Tabs:
             // Buttons drawn on screen show their controller button, so only the rest are listed here.
-            if (tab_ == Tab::Receive) {
-                h.push_back({'Y', "", [this] { toggleQuickSave(); }});
-                h.push_back({'X', "", [this] { openHistory(); }});
-                h.push_back({'-', "", [this] { webReceiveOpen_ = true; }});
-            } else if (railFocus_) {
+            if (railFocus_) {
                 h.push_back({'A', tr("Open"), [this] { railFocus_ = false; }});
             } else if (tab_ == Tab::Send) {
                 int deviceIndex = sendRow_ - (selection_.empty() ? 1 : 2);
@@ -800,8 +784,18 @@ std::vector<App::Hint> App::hints() {
                     h.push_back({'X', tr("Help"), [this] { showTroubleshoot(); }});
                 }
                 h.push_back({'-', "", [this] { addDeviceByIp(); }});
+            } else if (tab_ == Tab::Receive) {
+                h.push_back({'A', tr("Open"), [this] {
+                                 if (receiveFocus_ == 1) openHistory();
+                                 else webReceiveOpen_ = true;
+                             }});
             } else {
                 h.push_back({'A', tr("Change"), [this] { activateSetting(settingsRowAt(settingsList_.focus)); }});
+            }
+            // Shortcuts for the Receive tab's buttons, which can also be reached with the D-pad.
+            if (tab_ == Tab::Receive) {
+                h.push_back({'X', "", [this] { openHistory(); }});
+                h.push_back({'-', "", [this] { webReceiveOpen_ = true; }});
             }
             if (tab_ == Tab::Send) {
                 int deviceIndex = sendRow_ - (selection_.empty() ? 1 : 2);
@@ -870,10 +864,15 @@ void App::navigate(const Input& in) {
             if (in.down & (BtnR | BtnZR)) switchTab(1);
             if (railFocus_) {
                 if (dy) tab_ = Tab(std::max(0, std::min(2, int(tab_) + dy)));
-                if (dx > 0 && tab_ != Tab::Receive) railFocus_ = false;
+                if (dx > 0) railFocus_ = false;
+                if (dx > 0 && tab_ == Tab::Receive) receiveFocus_ = 0;
                 break;
             }
-            if (tab_ == Tab::Send) {
+            if (tab_ == Tab::Receive) {
+                if (dx < 0) railFocus_ = true;
+                else if (dy < 0 || dx > 0) receiveFocus_ = 1;
+                else if (dy > 0) receiveFocus_ = 0;
+            } else if (tab_ == Tab::Send) {
                 // Left from the first column returns to the tabs.
                 if (dx < 0 && (sendRow_ != 0 || sendCol_ == 0)) {
                     railFocus_ = true;

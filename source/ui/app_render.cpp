@@ -108,16 +108,13 @@ void App::renderReceiveTab(Canvas& c) {
     }
     logoTickMs_ = now_;
 
-    int hw = font_.measure(tr("History"), 18) + 58, hx = kContentX + kContentW - kMargin - hw, hy = 24;
-    c.fillRoundRect(hx, hy, hw, 38, 19, theme::surface);
-    drawButtonGlyph(c, font_, hx + 22, hy + 19, 'X', 22);
-    font_.draw(c, hx + 40, hy + 19 - font_.lineHeight(18) / 2, tr("History"), 18, theme::text);
-    hit(Rect{hx, hy, hw, 38}, [this] { openHistory(); });
-    int ww = font_.measure(tr("From a browser"), 18) + 58, wx = hx - ww - 12;
-    c.fillRoundRect(wx, hy, ww, 38, 19, theme::surface);
-    drawButtonGlyph(c, font_, wx + 22, hy + 19, '-', 22);
-    font_.draw(c, wx + 40, hy + 19 - font_.lineHeight(18) / 2, tr("From a browser"), 18, theme::text);
-    hit(Rect{wx, hy, ww, 38}, [this] { webReceiveOpen_ = true; });
+    bool contentFocus = !railFocus_ && context() == Ctx::Tabs;
+    int hw = font_.measure(tr("History"), 18) + 62, hx = kContentX + kContentW - kMargin - hw, hy = 24;
+    c.fillRoundRect(hx, hy, hw, 40, 20, theme::surface);
+    drawIcon(c, Icon::History, float(hx + 24), float(hy + 20), 22, theme::textDim);
+    font_.draw(c, hx + 42, hy + 20 - font_.lineHeight(18) / 2, tr("History"), 18, theme::text);
+    if (contentFocus && receiveFocus_ == 1) drawFocusRing(c, hx, hy, hw, 40, 20);
+    hit(Rect{hx, hy, hw, 40}, [this] { openHistory(); });
 
     renderLogo(c, cx, 220, 220);
     if (busy) drawSpinner(c, float(cx), 220, 128, 5, now_, theme::primary);
@@ -126,33 +123,27 @@ void App::renderReceiveTab(Canvas& c) {
     if (!network_.ip.empty()) font_.drawCentered(c, cx, 420, "#" + util::ipSuffix(network_.ip), 30, theme::textDim);
 
     // Only a problem gets a line here; when all is well the spinning logo says it.
+    int linkY = 500;
     if (!ready) {
         std::string warning = !network_.serverRunning
                                   ? tr("Cannot receive: ") + (network_.serverError.empty() ? std::string(tr("server stopped")) : network_.serverError)
                                   : std::string(tr("Connect to Wi-Fi to receive files"));
         int maxW = kContentW - 2 * kMargin - 80;
-        int ww = std::min(font_.measure(warning, 19), maxW) + 72, wx = cx - ww / 2, wy = 436;
+        int ww = std::min(font_.measure(warning, 19), maxW) + 72, wx = cx - ww / 2, wy = 460;
         c.fillRoundRect(wx, wy, ww, 40, 20, withAlpha(theme::danger, 40));
         c.fillCircle(float(wx + 26), float(wy + 20), 10, theme::danger);
         font_.drawCentered(c, wx + 26, wy + 20 - font_.lineHeight(15) / 2, "!", 15, theme::bg, true);
         font_.draw(c, wx + 46, wy + 20 - font_.lineHeight(19) / 2, warning, 19, theme::danger, false, maxW);
+        linkY = 520;
     }
 
-    // Quick Save as a segmented control, like the official app.
-    int qw = font_.measure(tr("Quick Save"), 18), qx = cx - (qw + 30) / 2;
-    drawButtonGlyph(c, font_, qx + 10, 522 + font_.lineHeight(18) / 2, 'Y', 20);
-    font_.draw(c, qx + 30, 522, tr("Quick Save"), 18, theme::textDim);
-    int segW = 150, segH = 50, sx = cx - segW * 3 / 2, sy = 552;
-    c.fillRoundRect(sx, sy, segW * 3, segH, 25, theme::surface);
-    for (int i = 0; i < 3; i++) {
-        ls::QuickSave mode = ls::QuickSave(i);
-        bool on = settings_.quickSave == mode;
-        int bx = sx + i * segW;
-        if (on) c.fillRoundRect(bx + 4, sy + 4, segW - 8, segH - 8, 21, theme::primaryContainer);
-        font_.drawCentered(c, bx + segW / 2, sy + segH / 2 - font_.lineHeight(20) / 2, quickSaveLabel(mode), 20,
-                           on ? theme::onPrimaryContainer : theme::textDim, on);
-        hit(Rect{bx, sy, segW, segH}, [this, mode] { setQuickSave(mode); });
-    }
+    int lw = font_.measure(tr("Receive via link"), 20) + 84, lh = 52, lx = cx - lw / 2;
+    c.fillRoundRect(lx, linkY, lw, lh, lh / 2, theme::outline);
+    c.fillRoundRect(lx + 2, linkY + 2, lw - 4, lh - 4, lh / 2 - 2, theme::bg);
+    drawIcon(c, Icon::Web, float(lx + 34), float(linkY + lh / 2), 24, theme::primary);
+    font_.draw(c, lx + 58, linkY + lh / 2 - font_.lineHeight(20) / 2, tr("Receive via link"), 20, theme::primary);
+    if (contentFocus && receiveFocus_ == 0) drawFocusRing(c, lx, linkY, lw, lh, lh / 2);
+    hit(Rect{lx, linkY, lw, lh}, [this] { webReceiveOpen_ = true; });
 }
 
 void App::renderDeviceCard(Canvas& c, const ls::Device& d, int x, int y, int w, int h, bool focused) {
@@ -332,7 +323,8 @@ void App::renderSettingsTab(Canvas& c) {
             {RowLanguage, tr("Language"), languageLabel(settings_.language), -1, false},
         }},
         {tr("Receive"), {
-            {RowQuickSave, tr("Quick Save"), quickSaveLabel(settings_.quickSave), -1, false},
+            {RowQuickSave, tr("Quick Save"), "", settings_.quickSave == ls::QuickSave::On ? 1 : 0, false},
+            {RowQuickSaveFavorites, tr("Quick Save for \"Favorites\""), "", settings_.quickSave == ls::QuickSave::Favorites ? 1 : 0, false},
             {RowRequirePin, tr("Require PIN"), "", settings_.requirePin ? 1 : 0, false},
             {RowPin, tr("PIN"), settings_.pin.empty() ? tr("Not set") : std::string(settings_.pin.size(), '*'), -1, false},
             {RowSaveDir, tr("Save to folder"), settings_.saveDir, -1, false},

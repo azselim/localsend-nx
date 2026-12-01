@@ -45,7 +45,7 @@ It's written in C++ against libnx, renders its own UI, and is meant to look and 
   blocks it).
 - Sends and receives files, whole folders and text messages, over HTTPS with certificate fingerprints, like the
   official apps.
-- Quick Save (Off, Favorites or On) and an optional PIN for incoming transfers.
+- Quick Save (for everyone or just favorites) and an optional PIN for incoming transfers.
 
 **Made for the Switch**
 - **Album browser**: your screenshots and videos with thumbnails, grouped by day. Pick single captures or a whole day.
@@ -61,7 +61,7 @@ It's written in C++ against libnx, renders its own UI, and is meant to look and 
 
 **No app on the other side? Use a browser**
 - **Share via link**: shows a QR code. Anyone on your Wi-Fi opens it in a browser and downloads, after you allow them.
-- **Receive from a browser**: phones and computers upload files from a web page.
+- **Receive via link**: phones and computers upload files from a web page.
 
 **Also**
 - History of received files and messages.

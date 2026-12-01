@@ -125,9 +125,7 @@ private:
 
     // Actions
     void switchTab(int delta);
-    void toggleQuickSave();
     void setQuickSave(ls::QuickSave mode);
-    static const char* quickSaveLabel(ls::QuickSave mode);
     static std::string languageLabel(const std::string& code);
     void refreshDevices();
     void enterText();
@@ -191,6 +189,7 @@ private:
     Tab tab_ = Tab::Receive;
     // True while the D-pad moves between tabs; false once a tab's content is entered.
     bool railFocus_ = true;
+    int receiveFocus_ = 0;  // 0 = Receive via link, 1 = History
 
     // Receive tab logo, turning once every 15 seconds while discoverable.
     float logoAngle_ = 0;
@@ -222,7 +221,7 @@ private:
     // Settings tab
     ListView settingsList_;
     enum SettingsRow {
-        RowAlias, RowLanguage, RowDiscoverable, RowQuickSave, RowRequirePin, RowPin, RowSaveDir, RowSaveSubfolder, RowPort,
+        RowAlias, RowLanguage, RowDiscoverable, RowQuickSave, RowQuickSaveFavorites, RowRequirePin, RowPin, RowSaveDir, RowSaveSubfolder, RowPort,
         RowEncryption, RowMulticast, RowDebugLog, RowViewLog, RowTroubleshoot, RowDevice, RowIp, RowFingerprint, RowVersion,
     };
     // The setting at each position of the Settings list, -1 for section headers. Filled while rendering.
