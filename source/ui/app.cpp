@@ -5,6 +5,7 @@
 #include <dirent.h>
 #include <sys/stat.h>
 
+#include "nro.hpp"
 #include "util.hpp"
 #include "widgets.hpp"
 
@@ -98,6 +99,7 @@ bool App::transferActive() const {
 void App::refreshSnapshots() {
     devices_ = core_.devices();
     incoming_ = core_.incoming();
+    checkForUpdate();
     ls::OutgoingState previous = outgoing_.state;
     outgoing_ = core_.outgoing();
     // A successful send consumes the selection; failures keep it so the user can retry.
@@ -117,6 +119,7 @@ void App::refreshSnapshots() {
 }
 
 App::Ctx App::context() const {
+    if (!updatePath_.empty()) return Ctx::UpdatePrompt;
     switch (incoming_.state) {
         case ls::IncomingState::Pending: return Ctx::IncomingRequest;
         case ls::IncomingState::Receiving:
@@ -352,6 +355,40 @@ void App::browserBack() {
     }
 }
 
+void App::checkForUpdate() {
+    if (incoming_.state != ls::IncomingState::Finished || incoming_.revision == updateCheckedRevision_) return;
+    updateCheckedRevision_ = incoming_.revision;
+    for (const auto& f : incoming_.files) {
+        if (f.state != ls::FileState::Done || util::toLower(util::extension(f.path)) != "nro") continue;
+        nro::Info info;
+        if (!nro::readInfo(f.path, info) || info.title != kAppTitle) continue;
+        updatePath_ = f.path;
+        updateVersion_ = info.version;
+        updateSender_ = incoming_.sender.alias;
+        updateButton_ = 1;
+        return;
+    }
+}
+
+void App::installUpdate() {
+    std::string error;
+    std::string version = updateVersion_;
+    if (!services_.installUpdate(updatePath_, error)) {
+        core_.log("Update failed: %s", error.c_str());
+        toast("Update failed: " + error);
+        updatePath_.clear();
+        return;
+    }
+    core_.log("Installed LocalSend NX %s", version.c_str());
+    updatePath_.clear();
+    core_.closeIncoming();
+    if (services_.relaunch()) {
+        exit_ = true;
+    } else {
+        toast("Updated to " + version + ". Restart LocalSend NX to use it.");
+    }
+}
+
 void App::dismissTransfer() {
     Ctx ctx = context();
     if (ctx == Ctx::ReceiveProgress) {
@@ -366,6 +403,13 @@ void App::dismissTransfer() {
 std::vector<App::Hint> App::hints() {
     std::vector<Hint> h;
     switch (context()) {
+        case Ctx::UpdatePrompt:
+            h.push_back({'A', updateButton_ == 1 ? "Update" : "Not now", [this] {
+                             if (updateButton_ == 1) installUpdate();
+                             else updatePath_.clear();
+                         }});
+            h.push_back({'B', "Not now", [this] { updatePath_.clear(); }});
+            break;
         case Ctx::IncomingRequest:
             h.push_back({'A', requestButton_ == 1 ? "Accept" : "Decline", [this] { core_.decideIncoming(requestButton_ == 1); }});
             h.push_back({'B', "Decline", [this] { core_.decideIncoming(false); }});
@@ -465,6 +509,10 @@ void App::navigate(const Input& in) {
     int dy = (in.repeat & BtnDown ? 1 : 0) - (in.repeat & BtnUp ? 1 : 0);
     int dx = (in.repeat & BtnRight ? 1 : 0) - (in.repeat & BtnLeft ? 1 : 0);
     switch (context()) {
+        case Ctx::UpdatePrompt:
+            if (dx < 0) updateButton_ = 0;
+            if (dx > 0) updateButton_ = 1;
+            break;
         case Ctx::IncomingRequest:
             if (dx < 0) requestButton_ = 0;
             if (dx > 0) requestButton_ = 1;

@@ -262,6 +262,47 @@ int main(int argc, char** argv) {
     frame(app);
     press(app, ui::BtnA);
 
+    // Receiving a LocalSend NX build offers to update.
+    std::string nroData;
+    if (util::readFile("localsend-nx.nro", nroData)) {
+        ls::Settings qs = core.settings();
+        qs.quickSave = true;
+        core.applySettings(qs);
+        json::Value payload = json::Value::object();
+        payload.set("info", senderInfo());
+        json::Value files = json::Value::object();
+        json::Value f = json::Value::object();
+        f.set("id", "nro");
+        f.set("fileName", "localsend-nx.nro");
+        f.set("size", (unsigned long long)nroData.size());
+        f.set("fileType", "application/octet-stream");
+        files.set("nro", f);
+        payload.set("files", files);
+        http::ClientRequest req;
+        req.host = "127.0.0.1";
+        req.port = 53340;
+        req.target = ls::kApiPrepareUpload;
+        req.body = payload.dump();
+        req.contentType = "application/json";
+        json::Value v;
+        if (json::parse(http::send(req).body, v)) {
+            http::ClientRequest up;
+            up.host = "127.0.0.1";
+            up.port = 53340;
+            up.target = std::string(ls::kApiUpload) +
+                        http::buildQuery({{"sessionId", v["sessionId"].asString()}, {"fileId", "nro"}, {"token", v["files"]["nro"].asString()}});
+            up.body = nroData;
+            http::send(up);
+        }
+        plat::sleepMs(200);
+        frame(app);
+        savePng(outDir + "/10-update.png");
+        press(app, ui::BtnB);
+        press(app, ui::BtnA);
+        qs.quickSave = false;
+        core.applySettings(qs);
+    }
+
     // Sending to a device that never answers shows the waiting state.
     int listener = socket(AF_INET, SOCK_STREAM, 0);
     int one = 1;

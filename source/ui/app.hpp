@@ -11,7 +11,14 @@
 #include "gfx.hpp"
 #include "input.hpp"
 
+#ifndef APP_VERSION_STRING
+#define APP_VERSION_STRING "dev"
+#endif
+
 namespace ui {
+
+// NACP title used to recognize LocalSend NX builds in received .nro files.
+constexpr const char* kAppTitle = "LocalSend NX";
 
 constexpr int kScreenW = 1280;
 constexpr int kScreenH = 720;
@@ -36,7 +43,7 @@ public:
     void setNow(uint64_t nowMs) { now_ = nowMs; }
 
 private:
-    enum class Ctx { Tabs, IncomingRequest, ReceiveProgress, SendProgress, Message, Browser, Editor };
+    enum class Ctx { Tabs, IncomingRequest, ReceiveProgress, SendProgress, Message, Browser, Editor, UpdatePrompt };
 
     struct Hint {
         char button;
@@ -102,6 +109,8 @@ private:
     bool isSelected(const std::string& path) const;
     void removeSelection(size_t index);
     void dismissTransfer();
+    void checkForUpdate();
+    void installUpdate();
 
     // Rendering
     void renderRail(Canvas& c);
@@ -113,6 +122,7 @@ private:
     void renderMessage(Canvas& c);
     void renderBrowser(Canvas& c);
     void renderEditor(Canvas& c);
+    void renderUpdatePrompt(Canvas& c);
     void renderHintBar(Canvas& c, const std::vector<Hint>& hints);
     void renderToast(Canvas& c);
     void renderScrim(Canvas& c);
@@ -164,6 +174,13 @@ private:
     // Incoming request dialog
     int requestButton_ = 1;
     uint64_t requestRevision_ = 0;
+
+    // Offer to update when a received transfer contains a LocalSend NX .nro
+    uint64_t updateCheckedRevision_ = 0;
+    std::string updatePath_;
+    std::string updateVersion_;
+    std::string updateSender_;
+    int updateButton_ = 1;
 
     // Progress pages
     ListView progressList_;

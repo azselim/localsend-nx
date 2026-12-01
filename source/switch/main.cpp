@@ -30,6 +30,39 @@ public:
         out = buf.data();
         return true;
     }
+
+    bool installUpdate(const std::string& nroPath, std::string& error) override {
+        if (selfPath.empty()) {
+            error = "Can't tell where LocalSend NX is installed";
+            return false;
+        }
+        // romfs keeps the running .nro open, which would block replacing it.
+        romfsExit();
+        std::string backup = selfPath + ".old";
+        remove(backup.c_str());
+        if (rename(selfPath.c_str(), backup.c_str()) != 0) {
+            error = "Couldn't move the current version aside";
+            romfsInit();
+            return false;
+        }
+        if (rename(nroPath.c_str(), selfPath.c_str()) != 0) {
+            rename(backup.c_str(), selfPath.c_str());
+            error = "Couldn't move the new version into place";
+            romfsInit();
+            return false;
+        }
+        remove(backup.c_str());
+        return true;
+    }
+
+    bool relaunch() override {
+        if (selfPath.empty() || !envHasNextLoad()) return false;
+        std::string argv = "\"" + selfPath + "\"";
+        return R_SUCCEEDED(envSetNextLoad(selfPath.c_str(), argv.c_str()));
+    }
+
+    // Path of the running .nro, from argv[0] as passed by the launcher.
+    std::string selfPath;
 };
 
 // Results of the service initialization in userAppInit, logged once the log file is available.
@@ -104,6 +137,8 @@ int main(int argc, char** argv) {
     if (!core.start(&error)) core.log("Startup problem: %s", error.c_str());
 
     SwitchServices services;
+    if (argc > 0 && argv[0] && strncmp(argv[0], "sdmc:/", 6) == 0) services.selfPath = argv[0];
+    core.log("Running from %s", services.selfPath.empty() ? "an unknown path" : services.selfPath.c_str());
     ui::App app(core, font, services);
     if (!app.loadAssets("romfs:/")) core.log("Logo not found in romfs");
 

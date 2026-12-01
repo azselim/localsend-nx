@@ -5,10 +5,6 @@
 #include "util.hpp"
 #include "widgets.hpp"
 
-#ifndef APP_VERSION_STRING
-#define APP_VERSION_STRING "dev"
-#endif
-
 namespace ui {
 
 static constexpr int kRailW = 248;
@@ -57,6 +53,10 @@ void App::render(Canvas& c) {
         case Ctx::Message: renderMessage(c); break;
         case Ctx::Browser: renderBrowser(c); break;
         case Ctx::Editor: renderEditor(c); break;
+        case Ctx::UpdatePrompt:
+            if (incoming_.state != ls::IncomingState::Idle) renderProgress(c, true);
+            renderUpdatePrompt(c);
+            break;
     }
 
     renderHintBar(c, hints());
@@ -355,6 +355,30 @@ void App::renderIncomingRequest(Canvas& c) {
     else drawFocusRing(c, acceptX, by, bw, bh, 29);
     hit(Rect{declineX, by, bw, bh}, [this] { core_.decideIncoming(false); });
     hit(Rect{acceptX, by, bw, bh}, [this] { core_.decideIncoming(true); });
+}
+
+void App::renderUpdatePrompt(Canvas& c) {
+    renderScrim(c);
+    int w = 620, h = 376, x = (kScreenW - w) / 2, y = (kContentH - h) / 2 + 8;
+    c.fillRoundRect(x, y, w, h, 28, theme::surface);
+    int cx = x + w / 2;
+    renderLogo(c, cx, y + 76, 96);
+    font_.drawCentered(c, cx, y + 140, "Update LocalSend NX?", 30, theme::text, true);
+    std::string version = updateVersion_.empty() ? "an unknown version" : "version " + updateVersion_;
+    std::string what = updateSender_ + " sent " + version + ".";
+    font_.drawCentered(c, cx, y + 190, what, 21, theme::text, false, w - 60);
+    std::string now = std::string("You're running version ") + APP_VERSION_STRING + ".";
+    font_.drawCentered(c, cx, y + 222, now, 19, theme::textDim, false, w - 60);
+
+    int bw = 220, bh = 58, by = y + h - bh - 28;
+    int laterX = cx - bw - 12, updateX = cx + 12;
+    c.fillRoundRect(laterX, by, bw, bh, 29, theme::surfaceHigh);
+    font_.drawCentered(c, laterX + bw / 2, by + bh / 2 - font_.lineHeight(22) / 2, "Not now", 22, theme::text);
+    c.fillRoundRect(updateX, by, bw, bh, 29, theme::primary);
+    font_.drawCentered(c, updateX + bw / 2, by + bh / 2 - font_.lineHeight(22) / 2, "Update", 22, theme::onPrimary, true);
+    drawFocusRing(c, updateButton_ == 0 ? laterX : updateX, by, bw, bh, 29);
+    hit(Rect{laterX, by, bw, bh}, [this] { updatePath_.clear(); });
+    hit(Rect{updateX, by, bw, bh}, [this] { installUpdate(); });
 }
 
 void App::renderProgress(Canvas& c, bool receiving) {

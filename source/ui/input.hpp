@@ -49,6 +49,13 @@ public:
     // Shows the system keyboard. Returns false when the user cancels.
     virtual bool editText(const std::string& header, const std::string& initial, std::string& out, size_t maxLen,
                           bool numeric) = 0;
+    // Replaces the running app's .nro with `nroPath` (the file is moved, not copied).
+    virtual bool installUpdate(const std::string& nroPath, std::string& error) {
+        error = "Updating isn't supported here";
+        return false;
+    }
+    // Restarts the app after an update. Returns false if the launcher can't do that.
+    virtual bool relaunch() { return false; }
 };
 
 } // namespace ui
