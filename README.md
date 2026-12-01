@@ -13,6 +13,7 @@
   <img alt="Platform: Nintendo Switch homebrew" src="https://img.shields.io/badge/platform-Switch%20homebrew-e60012">
   <img alt="LocalSend protocol v2.1" src="https://img.shields.io/badge/LocalSend%20protocol-v2.1-4fd1bf">
   <img alt="Version 0.1.0" src="https://img.shields.io/badge/version-0.1.0-555">
+  <img alt="License: Apache 2.0" src="https://img.shields.io/badge/license-Apache%202.0-blue">
   <img alt="Unofficial" src="https://img.shields.io/badge/status-unofficial-orange">
 </p>
 
@@ -22,7 +23,7 @@
 </p>
 
 > [!IMPORTANT]
-> **LocalSend NX is an unofficial fan project.** It is not made, affiliated with, or endorsed by the LocalSend
+> **LocalSend NX is an unofficial project.** It is not made, affiliated with, or endorsed by the LocalSend
 > team or by Nintendo. It speaks the open [LocalSend protocol](https://github.com/localsend/protocol), so it works
 > with the official LocalSend apps, but please don't report LocalSend NX issues to the LocalSend project. Report them
 > [here](https://github.com/azselim/localsend-nx/issues).
@@ -167,4 +168,8 @@ See [ROADMAP.md](ROADMAP.md). Ideas and pull requests are welcome.
 - [Mbed TLS](https://github.com/Mbed-TLS/mbedtls), [FreeType](https://freetype.org),
   [libjpeg-turbo](https://libjpeg-turbo.org) and [libpng](http://www.libpng.org).
 
-Third-party notices are in [NOTICE](NOTICE). Made by [azselim](https://github.com/azselim).
+## License
+
+LocalSend NX is licensed under the [Apache License 2.0](LICENSE). Third-party notices are in [NOTICE](NOTICE).
+
+Made by [azselim](https://github.com/azselim).
