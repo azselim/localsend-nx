@@ -720,10 +720,11 @@ std::vector<App::Hint> App::hints() {
             h.push_back({'B', tr("Close"), [this] { editorOpen_ = false; }});
             break;
         case Ctx::Tabs:
+            // Buttons drawn on screen show their controller button, so only the rest are listed here.
             if (tab_ == Tab::Receive) {
-                h.push_back({'Y', std::string(tr("Quick Save: ")) + quickSaveLabel(settings_.quickSave), [this] { toggleQuickSave(); }});
-                h.push_back({'X', tr("History"), [this] { openHistory(); }});
-                h.push_back({'-', tr("From a browser"), [this] { webReceiveOpen_ = true; }});
+                h.push_back({'Y', "", [this] { toggleQuickSave(); }});
+                h.push_back({'X', "", [this] { openHistory(); }});
+                h.push_back({'-', "", [this] { webReceiveOpen_ = true; }});
             } else if (railFocus_) {
                 h.push_back({'A', tr("Open"), [this] { railFocus_ = false; }});
             } else if (tab_ == Tab::Send) {
@@ -731,6 +732,8 @@ std::vector<App::Hint> App::hints() {
                 bool onDevice = deviceIndex >= 0 && deviceIndex < int(devices_.size());
                 if (onDevice && !marked_.empty()) {
                     h.push_back({'A', util::format(tr("Send to %zu"), marked_.size()), [this] { sendToMarked(); }});
+                } else if (sendRow_ == 1 && !selection_.empty()) {
+                    h.push_back({'A', "", [this] { activateSendFocus(); }});
                 } else {
                     h.push_back({'A', onDevice ? tr("Send") : tr("Select"), [this] { activateSendFocus(); }});
                 }
@@ -743,7 +746,7 @@ std::vector<App::Hint> App::hints() {
                                                         : util::format(tr("%s added to favorites"), dev.info.alias.c_str()));
                                  }});
                 } else if (sendRow_ == 1 && !selection_.empty()) {
-                    h.push_back({'X', tr("Share via link"), [this] { shareSelection(); }});
+                    h.push_back({'X', "", [this] { shareSelection(); }});
                 } else if (!selection_.empty()) {
                     h.push_back({'X', tr("Edit selection"), [this] {
                                      editorOpen_ = true;
@@ -752,7 +755,7 @@ std::vector<App::Hint> App::hints() {
                 } else if (devices_.empty()) {
                     h.push_back({'X', tr("Help"), [this] { showTroubleshoot(); }});
                 }
-                h.push_back({'-', tr("Add by IP"), [this] { addDeviceByIp(); }});
+                h.push_back({'-', "", [this] { addDeviceByIp(); }});
             } else {
                 h.push_back({'A', tr("Change"), [this] { activateSetting(settingsRowAt(settingsList_.focus)); }});
             }

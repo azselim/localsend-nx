@@ -110,12 +110,12 @@ void App::renderReceiveTab(Canvas& c) {
 
     int hw = font_.measure(tr("History"), 18) + 58, hx = kContentX + kContentW - kMargin - hw, hy = 24;
     c.fillRoundRect(hx, hy, hw, 38, 19, theme::surface);
-    drawIcon(c, Icon::History, float(hx + 22), float(hy + 19), 22, theme::primary);
+    drawButtonGlyph(c, font_, hx + 22, hy + 19, 'X', 22);
     font_.draw(c, hx + 40, hy + 19 - font_.lineHeight(18) / 2, tr("History"), 18, theme::text);
     hit(Rect{hx, hy, hw, 38}, [this] { openHistory(); });
     int ww = font_.measure(tr("From a browser"), 18) + 58, wx = hx - ww - 12;
     c.fillRoundRect(wx, hy, ww, 38, 19, theme::surface);
-    drawIcon(c, Icon::Web, float(wx + 22), float(hy + 19), 22, theme::primary);
+    drawButtonGlyph(c, font_, wx + 22, hy + 19, '-', 22);
     font_.draw(c, wx + 40, hy + 19 - font_.lineHeight(18) / 2, tr("From a browser"), 18, theme::text);
     hit(Rect{wx, hy, ww, 38}, [this] { webReceiveOpen_ = true; });
 
@@ -139,7 +139,9 @@ void App::renderReceiveTab(Canvas& c) {
     }
 
     // Quick Save as a segmented control, like the official app.
-    font_.drawCentered(c, cx, 522, tr("Quick Save"), 18, theme::textDim);
+    int qw = font_.measure(tr("Quick Save"), 18), qx = cx - (qw + 30) / 2;
+    drawButtonGlyph(c, font_, qx + 10, 522 + font_.lineHeight(18) / 2, 'Y', 20);
+    font_.draw(c, qx + 30, 522, tr("Quick Save"), 18, theme::textDim);
     int segW = 150, segH = 50, sx = cx - segW * 3 / 2, sy = 552;
     c.fillRoundRect(sx, sy, segW * 3, segH, 25, theme::surface);
     for (int i = 0; i < 3; i++) {
@@ -763,6 +765,8 @@ void App::renderHintBar(Canvas& c, const std::vector<Hint>& hints) {
     int cy = y + kHintH / 2;
     int x = kScreenW - 32;
     for (auto it = hints.rbegin(); it != hints.rend(); ++it) {
+        // Unlabeled hints bind a button whose action is already shown on screen.
+        if (it->label.empty()) continue;
         int lw = font_.measure(it->label, 20);
         int gw = buttonGlyphWidth(it->button, 28);
         int total = gw + 10 + lw;
