@@ -17,10 +17,13 @@ struct FavoriteDevice {
     std::string deviceType;
 };
 
+// Accept incoming transfers without asking: never, from favorite devices, or from anyone.
+enum class QuickSave { Off, Favorites, On };
+
 struct Settings {
     std::string alias;
     uint16_t port = 53317;
-    bool quickSave = false;
+    QuickSave quickSave = QuickSave::Off;
     bool requirePin = false;
     std::string pin;
     std::string saveDir;

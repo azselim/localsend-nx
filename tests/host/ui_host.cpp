@@ -127,7 +127,7 @@ int main(int argc, char** argv) {
     ls::Settings s = core.settings();
     s.alias = "Mystic Pineapple";
     s.port = 53340;
-    s.quickSave = false;
+    s.quickSave = ls::QuickSave::Off;
     s.favorites.clear();
     ls::FavoriteDevice pixel;
     pixel.fingerprint = "BBBB";
@@ -291,7 +291,7 @@ int main(int argc, char** argv) {
     std::string nroData;
     if (util::readFile("localsend-nx.nro", nroData)) {
         ls::Settings qs = core.settings();
-        qs.quickSave = true;
+        qs.quickSave = ls::QuickSave::On;
         core.applySettings(qs);
         json::Value payload = json::Value::object();
         payload.set("info", senderInfo());
@@ -324,7 +324,7 @@ int main(int argc, char** argv) {
         savePng(outDir + "/10-update.png");
         press(app, ui::BtnB);
         press(app, ui::BtnA);
-        qs.quickSave = false;
+        qs.quickSave = ls::QuickSave::Off;
         core.applySettings(qs);
     }
 

@@ -3,7 +3,7 @@
 //   localsend-cli serve
 //   localsend-cli send <ip> <port> <http|https> <fingerprint|-> <file-or-text>...
 //
-// Environment: LSNX_DATA (data directory), LSNX_PORT, LSNX_ALIAS, LSNX_QUICKSAVE=1, LSNX_PIN.
+// Environment: LSNX_DATA (data directory), LSNX_PORT, LSNX_ALIAS, LSNX_QUICKSAVE=1|fav, LSNX_PIN.
 
 #include <csignal>
 #include <cstdio>
@@ -65,8 +65,17 @@ int main(int argc, char** argv) {
     ls::Settings s = core.settings();
     if (const char* v = getenv("LSNX_ALIAS")) s.alias = v;
     if (const char* v = getenv("LSNX_PORT")) s.port = uint16_t(atoi(v));
-    if (const char* v = getenv("LSNX_QUICKSAVE")) s.quickSave = strcmp(v, "1") == 0;
+    if (const char* v = getenv("LSNX_QUICKSAVE")) s.quickSave = strcmp(v, "1") == 0 ? ls::QuickSave::On : strcmp(v, "fav") == 0 ? ls::QuickSave::Favorites : ls::QuickSave::Off;
     if (const char* v = getenv("LSNX_SUBFOLDER")) s.saveSubfolder = v;
+    // LSNX_FAVORITE=<fingerprint>@<ip> replaces the favorites with that one device.
+    if (const char* v = getenv("LSNX_FAVORITE")) {
+        std::string spec = v;
+        size_t at = spec.find('@');
+        ls::FavoriteDevice fav;
+        fav.fingerprint = spec.substr(0, at);
+        fav.ip = at == std::string::npos ? "" : spec.substr(at + 1);
+        s.favorites = {fav};
+    }
     if (const char* v = getenv("LSNX_PIN")) {
         s.requirePin = true;
         s.pin = v;
@@ -93,8 +102,8 @@ int main(int argc, char** argv) {
             ls::Incoming in = core.incoming();
             if (in.state != last) {
                 last = in.state;
-                printf("INCOMING %s from %s files=%zu %s\n", incomingName(in.state), in.sender.alias.c_str(), in.files.size(),
-                       in.message.c_str());
+                printf("INCOMING %s from %s files=%zu%s %s\n", incomingName(in.state), in.sender.alias.c_str(), in.files.size(),
+                       in.autoAccepted ? " auto" : "", in.message.c_str());
                 for (const auto& f : in.files) {
                     printf("  %s %llu bytes -> %s %s\n", f.dto.fileName.c_str(), (unsigned long long)f.dto.size, f.path.c_str(),
                            f.error.c_str());

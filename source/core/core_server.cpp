@@ -225,15 +225,22 @@ void Core::handlePrepareUpload(net::Stream& s, http::BodyReader& body, const htt
             http::writeResponse(s, 204, "", nullptr, keepAlive);
             return;
         }
+        bool autoAccept = st.quickSave == QuickSave::On;
+        if (st.quickSave == QuickSave::Favorites) {
+            // The server is plain HTTP, so a fingerprint alone could be claimed by anyone; the address must match too.
+            for (const auto& fav : st.favorites) {
+                if (util::iequals(fav.fingerprint, sender.fingerprint) && fav.ip == ip) autoAccept = true;
+            }
+        }
         Incoming in;
         in.state = IncomingState::Pending;
         in.sender = sender;
         in.senderIp = ip;
         in.files = std::move(files);
-        in.autoAccepted = st.quickSave;
+        in.autoAccepted = autoAccept;
         in.revision = incoming_.revision + 1;
         incoming_ = std::move(in);
-        decision_ = st.quickSave ? 1 : 0;
+        decision_ = autoAccept ? 1 : 0;
         revision = incoming_.revision;
     }
     log("Incoming request from %s (%s)", sender.alias.c_str(), ip.c_str());

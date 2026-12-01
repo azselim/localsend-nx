@@ -13,7 +13,10 @@ bool Settings::load(const std::string& path) {
     alias = v["alias"].asString(alias);
     int64_t p = v["port"].asInt(port);
     if (p > 0 && p < 65536) port = uint16_t(p);
-    quickSave = v["quickSave"].asBool(quickSave);
+    const json::Value& qs = v["quickSave"];
+    if (qs.isBool()) quickSave = qs.asBool() ? QuickSave::On : QuickSave::Off;
+    else if (qs.asString("") == "favorites") quickSave = QuickSave::Favorites;
+    else if (qs.asString("") == "on") quickSave = QuickSave::On;
     requirePin = v["requirePin"].asBool(requirePin);
     pin = v["pin"].asString(pin);
     saveDir = v["saveDir"].asString(saveDir);
@@ -40,7 +43,7 @@ bool Settings::save(const std::string& path) const {
     json::Value v = json::Value::object();
     v.set("alias", alias);
     v.set("port", int(port));
-    v.set("quickSave", quickSave);
+    v.set("quickSave", quickSave == QuickSave::On ? "on" : quickSave == QuickSave::Favorites ? "favorites" : "off");
     v.set("requirePin", requirePin);
     v.set("pin", pin);
     v.set("saveDir", saveDir);

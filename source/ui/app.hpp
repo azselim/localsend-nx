@@ -98,6 +98,8 @@ private:
     // Actions
     void switchTab(int delta);
     void toggleQuickSave();
+    void setQuickSave(ls::QuickSave mode);
+    static const char* quickSaveLabel(ls::QuickSave mode);
     void refreshDevices();
     void enterText();
     void sendTo(const ls::Device& device);

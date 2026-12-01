@@ -131,15 +131,23 @@ void App::renderReceiveTab(Canvas& c) {
     }
     font_.drawCentered(c, cx, 474, status, 20, statusColor, false, kContentW - 2 * kMargin);
 
-    int pillW = 300, pillH = 56, px = cx - pillW / 2, py = 528;
-    c.fillRoundRect(px, py, pillW, pillH, 28, theme::surface);
-    font_.draw(c, px + 26, py + pillH / 2 - font_.lineHeight(22) / 2, "Quick Save", 22, theme::text);
-    drawToggle(c, px + pillW - 78, py + 12, settings_.quickSave, true);
-    hit(Rect{px, py, pillW, pillH}, [this] { toggleQuickSave(); });
+    // Quick Save as a segmented control, like the official app.
+    font_.drawCentered(c, cx, 522, "Quick Save", 18, theme::textDim);
+    int segW = 150, segH = 50, sx = cx - segW * 3 / 2, sy = 552;
+    c.fillRoundRect(sx, sy, segW * 3, segH, 25, theme::surface);
+    for (int i = 0; i < 3; i++) {
+        ls::QuickSave mode = ls::QuickSave(i);
+        bool on = settings_.quickSave == mode;
+        int bx = sx + i * segW;
+        if (on) c.fillRoundRect(bx + 4, sy + 4, segW - 8, segH - 8, 21, theme::primaryContainer);
+        font_.drawCentered(c, bx + segW / 2, sy + segH / 2 - font_.lineHeight(20) / 2, quickSaveLabel(mode), 20,
+                           on ? theme::onPrimaryContainer : theme::textDim, on);
+        hit(Rect{bx, sy, segW, segH}, [this, mode] { setQuickSave(mode); });
+    }
 
     std::string info = util::format("Port %u  \xC2\xB7  %s  \xC2\xB7  Saving to %s", unsigned(settings_.port),
                                     network_.multicastOk ? "Discoverable" : "Multicast unavailable", settings_.saveDir.c_str());
-    font_.drawCentered(c, cx, 620, info, 17, theme::textFaint, false, kContentW - 2 * kMargin);
+    font_.drawCentered(c, cx, 626, info, 17, theme::textFaint, false, kContentW - 2 * kMargin);
 }
 
 void App::renderDeviceCard(Canvas& c, const ls::Device& d, int x, int y, int w, int h, bool focused) {
@@ -286,7 +294,7 @@ void App::renderSettingsTab(Canvas& c) {
     // Order must match SettingsRow in app.cpp.
     std::vector<Row> rows = {
         {"Device name", settings_.alias, -1, false},
-        {"Quick Save", "", settings_.quickSave ? 1 : 0, false},
+        {"Quick Save", quickSaveLabel(settings_.quickSave), -1, false},
         {"Require PIN", "", settings_.requirePin ? 1 : 0, false},
         {"PIN", settings_.pin.empty() ? "Not set" : std::string(settings_.pin.size(), '*'), -1, false},
         {"Save to folder", settings_.saveDir, -1, false},

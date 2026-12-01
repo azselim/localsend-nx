@@ -148,9 +148,28 @@ void App::switchTab(int delta) {
 
 void App::toggleQuickSave() {
     ls::Settings s = core_.settings();
-    s.quickSave = !s.quickSave;
+    setQuickSave(ls::QuickSave((int(s.quickSave) + 1) % 3));
+}
+
+void App::setQuickSave(ls::QuickSave mode) {
+    ls::Settings s = core_.settings();
+    if (s.quickSave == mode) return;
+    s.quickSave = mode;
     core_.applySettings(s);
-    toast(s.quickSave ? "Quick Save on: incoming files are accepted automatically" : "Quick Save off");
+    switch (mode) {
+        case ls::QuickSave::Off: toast("Quick Save off"); break;
+        case ls::QuickSave::Favorites: toast("Quick Save: files from favorite devices are accepted automatically"); break;
+        case ls::QuickSave::On: toast("Quick Save on: all incoming files are accepted automatically"); break;
+    }
+}
+
+const char* App::quickSaveLabel(ls::QuickSave mode) {
+    switch (mode) {
+        case ls::QuickSave::Off: return "Off";
+        case ls::QuickSave::Favorites: return "Favorites";
+        case ls::QuickSave::On: return "On";
+    }
+    return "Off";
 }
 
 void App::enterText() {
@@ -539,7 +558,7 @@ std::vector<App::Hint> App::hints() {
             break;
         case Ctx::Tabs:
             if (tab_ == Tab::Receive) {
-                h.push_back({'Y', settings_.quickSave ? "Quick Save: On" : "Quick Save: Off", [this] { toggleQuickSave(); }});
+                h.push_back({'Y', std::string("Quick Save: ") + quickSaveLabel(settings_.quickSave), [this] { toggleQuickSave(); }});
             } else if (railFocus_) {
                 h.push_back({'A', "Open", [this] { railFocus_ = false; }});
             } else if (tab_ == Tab::Send) {
