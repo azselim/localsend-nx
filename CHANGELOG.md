@@ -1,0 +1,37 @@
+# Changelog
+
+## 0.1.1 (2026-12-01)
+
+### New
+
+- **Install and update any homebrew.** Send the Switch any `.nro` and LocalSend NX recognizes it from its built-in
+  title and author. If you already have that app (anywhere in `/switch/`, one folder deep, or `hbmenu.nro`), it offers
+  to update it in place, so Homebrew Menu entries and forwarders keep working. If you don't, it offers to install it
+  to `/switch/<title>/<title>.nro`. The prompt shows the app's icon, the version being sent compared with the one
+  installed, and where the file goes. Sending a newer LocalSend NX still updates and restarts it.
+- **Receive via link button** under the device name on the Receive tab, like the official app. It replaces the
+  "From a browser" pill.
+
+### Changed
+
+- **Quick Save moved to Settings** as two toggles, "Quick Save" and "Quick Save for 'Favorites'", matching the
+  official app. The Receive tab no longer has the Quick Save control.
+- **The Receive tab can be navigated with the D-pad.** Press Right from the tab list to reach Receive via link, Up for
+  History, A to open, B to go back. The on-screen buttons no longer show controller letters; X (History) and
+  − (Receive via link) still work as shortcuts.
+- Larger History and Receive via link buttons.
+
+## 0.1.0 (2026-12-01)
+
+First release.
+
+- Works with the official LocalSend apps on Windows, macOS, Linux, Android and iOS (protocol v2.1, HTTPS).
+- Send and receive files, folders and text, with Quick Save and an optional PIN.
+- Album browser with thumbnails grouped by day, and a file browser for the whole SD card.
+- Favorites, add a device by IP, and send to several devices in one go.
+- Share via link with a QR code, and receive from any browser.
+- History of received files and messages.
+- Files over 4 GB on FAT32 SD cards; transfers that don't fit are declined up front.
+- Keeps transferring behind the HOME menu (application mode) and keeps the console awake.
+- Updates itself when sent a newer `localsend-nx.nro`.
+- English, Español, Français, Deutsch and 日本語.
