@@ -104,7 +104,7 @@ void App::refreshSnapshots() {
     ls::OutgoingState previous = outgoing_.state;
     outgoing_ = core_.outgoing();
     // A successful send consumes the selection; failures keep it so the user can retry.
-    if (outgoing_.state == ls::OutgoingState::Finished && previous != ls::OutgoingState::Finished) {
+    if (outgoing_.state == ls::OutgoingState::Finished && previous != ls::OutgoingState::Finished && multiTotal_ == 0) {
         selection_.clear();
         editorOpen_ = false;
     }
@@ -254,6 +254,70 @@ bool App::isSelected(const std::string& path) const {
         if (!s.item.isText && s.item.path == path) return true;
     }
     return false;
+}
+
+std::string App::deviceKey(const ls::Device& d) {
+    return d.info.fingerprint.empty() ? d.ip + ":" + std::to_string(d.info.port) : d.info.fingerprint;
+}
+
+bool App::isMarked(const ls::Device& d) const {
+    return std::find(marked_.begin(), marked_.end(), deviceKey(d)) != marked_.end();
+}
+
+void App::toggleMark(const ls::Device& d) {
+    std::string key = deviceKey(d);
+    auto it = std::find(marked_.begin(), marked_.end(), key);
+    if (it != marked_.end()) marked_.erase(it);
+    else marked_.push_back(key);
+    if (marked_.size() == 1 && it == marked_.end()) toast("Mark more devices, then press A to send to all of them");
+}
+
+void App::sendToMarked() {
+    if (selection_.empty()) {
+        toast("Choose files or text to send first");
+        return;
+    }
+    multiQueue_.clear();
+    for (const auto& d : devices_) {
+        if (isMarked(d)) multiQueue_.push_back(d);
+    }
+    marked_.clear();
+    if (multiQueue_.empty()) return;
+    multiTotal_ = int(multiQueue_.size());
+    multiSent_ = 0;
+    ls::Device first = multiQueue_.front();
+    multiQueue_.erase(multiQueue_.begin());
+    sendTo(first);
+}
+
+void App::advanceMultiSend() {
+    // Moves on to the next marked device a moment after each transfer ends, so its result can be seen.
+    if (multiTotal_ == 0) return;
+    bool ended = outgoing_.state == ls::OutgoingState::Finished || outgoing_.state == ls::OutgoingState::Declined ||
+                 outgoing_.state == ls::OutgoingState::Busy || outgoing_.state == ls::OutgoingState::Failed ||
+                 outgoing_.state == ls::OutgoingState::Canceled;
+    if (ended && multiRevision_ != outgoing_.revision) {
+        multiRevision_ = outgoing_.revision;
+        if (outgoing_.state == ls::OutgoingState::Finished) multiSent_++;
+        if (outgoing_.state == ls::OutgoingState::Canceled) multiQueue_.clear();
+    }
+    // Closing the result page early moves on right away.
+    bool closed = outgoing_.state == ls::OutgoingState::Idle;
+    if (!closed && (!ended || now_ < outgoing_.finishedMs + 1500)) return;
+    if (multiQueue_.empty()) {
+        if (multiTotal_ > 1) toast(util::format("Sent to %d of %d devices", multiSent_, multiTotal_));
+        if (multiSent_ > 0) {
+            selection_.clear();
+            editorOpen_ = false;
+        }
+        multiTotal_ = 0;
+        return;
+    }
+    ls::Device next = multiQueue_.front();
+    multiQueue_.erase(multiQueue_.begin());
+    core_.closeOutgoing();
+    sendTo(next);
+    outgoing_ = core_.outgoing();
 }
 
 void App::sendTo(const ls::Device& device) {
@@ -645,9 +709,14 @@ std::vector<App::Hint> App::hints() {
             } else if (tab_ == Tab::Send) {
                 int deviceIndex = sendRow_ - (selection_.empty() ? 1 : 2);
                 bool onDevice = deviceIndex >= 0 && deviceIndex < int(devices_.size());
-                h.push_back({'A', onDevice ? "Send" : "Select", [this] { activateSendFocus(); }});
+                if (onDevice && !marked_.empty()) {
+                    h.push_back({'A', util::format("Send to %zu", marked_.size()), [this] { sendToMarked(); }});
+                } else {
+                    h.push_back({'A', onDevice ? "Send" : "Select", [this] { activateSendFocus(); }});
+                }
                 if (onDevice) {
                     ls::Device dev = devices_[size_t(deviceIndex)];
+                    h.push_back({'Y', isMarked(dev) ? "Unmark" : "Mark", [this, dev] { toggleMark(dev); }});
                     h.push_back({'X', dev.favorite ? "Unfavorite" : "Favorite", [this, dev] {
                                      core_.setFavorite(dev, !dev.favorite);
                                      toast(dev.favorite ? dev.info.alias + " removed from favorites"
@@ -666,7 +735,9 @@ std::vector<App::Hint> App::hints() {
                 h.push_back({'A', "Change", [this] { activateSetting(settingsList_.focus); }});
             }
             if (tab_ == Tab::Send) {
-                h.push_back({'Y', "Refresh", [this] { refreshDevices(); }});
+                int deviceIndex = sendRow_ - (selection_.empty() ? 1 : 2);
+                bool onDevice = !railFocus_ && deviceIndex >= 0 && deviceIndex < int(devices_.size());
+                if (!onDevice) h.push_back({'Y', "Refresh", [this] { refreshDevices(); }});
             }
             if (!railFocus_) h.push_back({'B', "Back", [this] { railFocus_ = true; }});
             h.push_back({'+', "Exit", [this] { exit_ = true; }});
@@ -810,6 +881,7 @@ void App::update(const Input& in, uint64_t nowMs) {
         }
     }
     navigate(in);
+    advanceMultiSend();
 
     if (context() == Ctx::SendProgress && outgoing_.state == ls::OutgoingState::NeedPin) {
         if (!pinPrompted_) {

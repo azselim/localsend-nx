@@ -162,7 +162,7 @@ void App::renderDeviceCard(Canvas& c, const ls::Device& d, int x, int y, int w, 
     float icx = float(x + 46), icy = float(y + h / 2);
     c.fillCircle(icx, icy, 28, d.online ? theme::primaryContainer : theme::surfaceHigh);
     drawIcon(c, deviceIcon(d.info.deviceType), icx, icy, 34, d.online ? theme::onPrimaryContainer : theme::textFaint);
-    font_.draw(c, x + 92, y + 12, d.info.alias, 24, d.online ? theme::text : theme::textDim, true, w - 180);
+    font_.draw(c, x + 92, y + 12, d.info.alias, 24, d.online ? theme::text : theme::textDim, true, w - 240);
 
     float hx = float(x + w - 44), hy = float(y + h / 2);
     if (d.favorite) drawIcon(c, Icon::Heart, hx, hy, 30, theme::danger);
@@ -172,6 +172,10 @@ void App::renderDeviceCard(Canvas& c, const ls::Device& d, int x, int y, int w, 
         core_.setFavorite(dev, !dev.favorite);
         toast(dev.favorite ? dev.info.alias + " removed from favorites" : dev.info.alias + " added to favorites");
     });
+    // Mark for sending to several devices at once.
+    bool marked = isMarked(d);
+    if (marked || focused || !marked_.empty()) drawCheckCircle(c, float(x + w - 104), hy, 14, marked);
+    hit(Rect{x + w - 136, y, 56, h}, [this, dev] { toggleMark(dev); });
 
     int tx = x + 92, ty = y + 48;
     std::vector<std::string> tags = {"#" + util::ipSuffix(d.ip)};
@@ -254,6 +258,14 @@ void App::renderSendTab(Canvas& c) {
     drawButtonGlyph(c, font_, ax + 22, y + 14, '-', 22);
     font_.draw(c, ax + 42, y + 14 - font_.lineHeight(18) / 2, "Add by IP", 18, theme::text);
     hit(Rect{ax, y - 4, aw, 36}, [this] { addDeviceByIp(); });
+    if (!marked_.empty()) {
+        std::string label = util::format("Send to %zu device%s", marked_.size(), marked_.size() == 1 ? "" : "s");
+        int mw = font_.measure(label, 18, true) + 54, mx = ax - mw - 12;
+        c.fillRoundRect(mx, y - 4, mw, 36, 18, theme::primary);
+        drawIcon(c, Icon::Send, float(mx + 22), float(y + 14), 20, theme::onPrimary);
+        font_.draw(c, mx + 38, y + 14 - font_.lineHeight(18) / 2, label, 18, theme::onPrimary, true);
+        hit(Rect{mx, y - 4, mw, 36}, [this] { sendToMarked(); });
+    }
 
     int listY = y + 44, listH = kContentH - listY - 12;
     int rowH = 92;
@@ -284,7 +296,8 @@ void App::renderSendTab(Canvas& c) {
             railFocus_ = false;
             sendRow_ = row;
             deviceList_.focus = int(i);
-            sendTo(dev);
+            if (!marked_.empty()) toggleMark(dev);
+            else sendTo(dev);
         });
         renderDeviceCard(c, devices_[i], x0, ry, w, rowH - 12, focused);
     }
@@ -457,6 +470,9 @@ void App::renderProgress(Canvas& c, bool receiving) {
         }
     }
 
+    if (!receiving && multiTotal_ > 1) {
+        title += util::format("  \xC2\xB7  %d of %d", multiTotal_ - int(multiQueue_.size()), multiTotal_);
+    }
     font_.draw(c, x0, 26, title, 34, theme::text, true);
     c.fillCircle(float(x0 + 22), 110, 22, theme::primaryContainer);
     drawIcon(c, deviceIcon(peer.deviceType), float(x0 + 22), 110, 26, theme::onPrimaryContainer);

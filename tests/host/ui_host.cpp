@@ -249,6 +249,38 @@ int main(int argc, char** argv) {
         press(app, ui::BtnLeft);
     }
 
+    // LSNX_MULTI=<ip:port>,<ip:port> adds two receivers, marks both and sends to them in turn.
+    if (const char* multi = getenv("LSNX_MULTI")) {
+        app.setTab(ui::App::Tab::Send);
+        press(app, ui::BtnRight);
+        for (const auto& addr : util::split(multi, ',')) {
+            services.answers.push_back(addr);
+            press(app, ui::BtnMinus);
+        }
+        for (int i = 0; i < 40; i++) {
+            frame(app);
+            plat::sleepMs(50);
+        }
+        for (int i = 0; i < 20; i++) press(app, ui::BtnDown);
+        press(app, ui::BtnY);
+        press(app, ui::BtnUp);
+        press(app, ui::BtnY);
+        savePng(outDir + "/3c-marked.png");
+        press(app, ui::BtnA);
+        bool shot = false;
+        for (int i = 0; i < 200; i++) {
+            frame(app);
+            plat::sleepMs(50);
+            if (!shot && i == 50) {
+                savePng(outDir + "/3d-multi-send.png");
+                shot = true;
+            }
+        }
+        savePng(outDir + "/3e-multi-done.png");
+        press(app, ui::BtnA);
+        press(app, ui::BtnLeft);
+    }
+
     // Incoming text message.
     {
         json::Value payload = json::Value::object();

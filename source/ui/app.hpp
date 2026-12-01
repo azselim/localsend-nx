@@ -130,6 +130,12 @@ private:
     void addDeviceByIp();
     void showTroubleshoot();
     void sendTo(const ls::Device& device);
+    // Sending to several devices, one after another.
+    static std::string deviceKey(const ls::Device& d);
+    bool isMarked(const ls::Device& d) const;
+    void toggleMark(const ls::Device& d);
+    void sendToMarked();
+    void advanceMultiSend();
     void activateSendFocus();
     void activateSetting(int row);
     void toast(const std::string& text);
@@ -202,6 +208,11 @@ private:
     int sendRow_ = 0;   // 0 = options, 1 = selection card (when present), then devices
     int sendCol_ = 0;
     ListView deviceList_;
+    std::vector<std::string> marked_;  // device keys
+    std::vector<ls::Device> multiQueue_;
+    int multiTotal_ = 0;  // non-zero while a multi-device send runs
+    int multiSent_ = 0;
+    uint64_t multiRevision_ = 0;
 
     // Settings tab
     ListView settingsList_;
