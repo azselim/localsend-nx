@@ -271,9 +271,10 @@ void App::renderSettingsTab(Canvas& c) {
         std::string label;
         std::string value;
         int toggle; // -1 none, 0 off, 1 on
-        bool section;
+        bool info;  // read-only, drawn dimmed
     };
     std::string fp = self_.fingerprint.size() > 16 ? self_.fingerprint.substr(0, 16) + "\xE2\x80\xA6" : self_.fingerprint;
+    // Order must match SettingsRow in app.cpp.
     std::vector<Row> rows = {
         {"Device name", settings_.alias, -1, false},
         {"Quick Save", "", settings_.quickSave ? 1 : 0, false},
@@ -281,10 +282,11 @@ void App::renderSettingsTab(Canvas& c) {
         {"PIN", settings_.pin.empty() ? "Not set" : std::string(settings_.pin.size(), '*'), -1, false},
         {"Save to folder", settings_.saveDir, -1, false},
         {"Port", std::to_string(settings_.port), -1, false},
-        {"Device", self_.deviceModel + "  \xC2\xB7  " + ls::deviceTypeName(self_.deviceType), -1, false},
-        {"IP address", network_.ip.empty() ? "Not connected" : network_.ip, -1, false},
-        {"Fingerprint", fp, -1, false},
-        {"Version", "localsend-nx " APP_VERSION_STRING "  \xC2\xB7  protocol " + std::string(ls::kProtocolVersion), -1, false},
+        {"Debug log", "", settings_.debugLog ? 1 : 0, false},
+        {"Device", self_.deviceModel + "  \xC2\xB7  " + ls::deviceTypeName(self_.deviceType), -1, true},
+        {"IP address", network_.ip.empty() ? "Not connected" : network_.ip, -1, true},
+        {"Fingerprint", fp, -1, true},
+        {"Version", "localsend-nx " APP_VERSION_STRING "  \xC2\xB7  protocol " + std::string(ls::kProtocolVersion), -1, true},
     };
 
     int listY = 92, listH = kContentH - listY - 12, rowH = 66;
@@ -298,8 +300,7 @@ void App::renderSettingsTab(Canvas& c) {
         int h = rowH - 10;
         c.fillRoundRect(x0, y, w, h, 14, focused ? theme::surfaceHigh : theme::surface);
         if (focused) drawFocusRing(c, x0, y, w, h, 14);
-        bool info = i >= 6;
-        font_.draw(c, x0 + 24, y + h / 2 - font_.lineHeight(22) / 2, rows[i].label, 22, info ? theme::textDim : theme::text);
+        font_.draw(c, x0 + 24, y + h / 2 - font_.lineHeight(22) / 2, rows[i].label, 22, rows[i].info ? theme::textDim : theme::text);
         if (rows[i].toggle >= 0) {
             drawToggle(c, x0 + w - 80, y + h / 2 - 16, rows[i].toggle == 1, focused);
         } else {

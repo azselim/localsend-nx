@@ -25,6 +25,7 @@ Core::Core() = default;
 
 Core::~Core() {
     stop();
+    if (logFile_) fclose(logFile_);
 }
 
 std::string Core::settingsPath() const {
@@ -46,6 +47,7 @@ bool Core::start(std::string* error) {
     {
         std::lock_guard<std::mutex> lock(mutex_);
         settings_ = s;
+        updateLogFile();
     }
 
     std::string tlsError;
@@ -85,12 +87,14 @@ Settings Core::settings() const {
 }
 
 void Core::applySettings(const Settings& s) {
-    bool portChanged;
+    bool portChanged, aliasChanged;
     {
         std::lock_guard<std::mutex> lock(mutex_);
         portChanged = s.port != settings_.port;
+        aliasChanged = s.alias != settings_.alias;
         settings_ = s;
         settings_.save(settingsPath());
+        updateLogFile();
     }
     if (portChanged && started_) {
         stopServer();
@@ -98,7 +102,7 @@ void Core::applySettings(const Settings& s) {
         if (!startServer(&error)) log("Server failed: %s", error.c_str());
         std::lock_guard<std::mutex> lock(mutex_);
         rebindDiscovery_ = true;
-    } else {
+    } else if (aliasChanged) {
         // Let other devices see the new alias.
         scheduleAnnouncements();
     }
@@ -142,23 +146,24 @@ std::vector<Device> Core::devices() const {
 
 void Core::addDevice(const DeviceInfo& info, const std::string& ip) {
     if (info.fingerprint == tls::fingerprint()) return;
-    std::lock_guard<std::mutex> lock(mutex_);
-    for (auto& d : devices_) {
-        bool same = !info.fingerprint.empty() ? util::iequals(d.info.fingerprint, info.fingerprint) : (d.ip == ip && d.info.port == info.port);
-        if (same) {
-            d.info = info;
-            d.ip = ip;
-            d.lastSeenMs = plat::nowMs();
-            return;
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        for (auto& d : devices_) {
+            bool same = !info.fingerprint.empty() ? util::iequals(d.info.fingerprint, info.fingerprint) : (d.ip == ip && d.info.port == info.port);
+            if (same) {
+                d.info = info;
+                d.ip = ip;
+                d.lastSeenMs = plat::nowMs();
+                return;
+            }
         }
+        Device d;
+        d.info = info;
+        d.ip = ip;
+        d.lastSeenMs = plat::nowMs();
+        devices_.push_back(d);
     }
-    Device d;
-    d.info = info;
-    d.ip = ip;
-    d.lastSeenMs = plat::nowMs();
-    devices_.push_back(d);
-    log_.push_back(util::format("Found %s (%s, %s)", info.alias.c_str(), ip.c_str(), info.https ? "https" : "http"));
-    while (log_.size() > 200) log_.pop_front();
+    log("Found %s (%s, %s)", info.alias.c_str(), ip.c_str(), info.https ? "https" : "http");
 }
 
 void Core::refreshDevices(bool clear) {
@@ -180,23 +185,33 @@ void Core::log(const char* fmt, ...) {
     va_start(ap, fmt);
     vsnprintf(buf, sizeof(buf), fmt, ap);
     va_end(ap);
-    std::lock_guard<std::mutex> lock(mutex_);
-#ifdef __SWITCH__
-    // Flushed per line so the file shows how far the app got if it crashes.
-    static FILE* file = nullptr;
-    if (!file) {
-        util::makeDirs(plat::dataDir());
-        file = fopen(util::joinPath(plat::dataDir(), "log.txt").c_str(), "w");
-    }
-    if (file) {
-        fprintf(file, "[%llu] %s\n", (unsigned long long)plat::nowMs(), buf);
-        fflush(file);
-    }
-#else
+#ifndef __SWITCH__
     fprintf(stderr, "[core] %s\n", buf);
 #endif
-    log_.push_back(buf);
+    std::string line = util::format("[%llu] %s", (unsigned long long)plat::nowMs(), buf);
+    std::lock_guard<std::mutex> lock(mutex_);
+    if (logFile_) {
+        // Flushed per line so the file shows how far the app got if it crashes.
+        fprintf(logFile_, "%s\n", line.c_str());
+        fflush(logFile_);
+    }
+    log_.push_back(line);
     while (log_.size() > 200) log_.pop_front();
+}
+
+void Core::updateLogFile() {
+    // Caller holds mutex_.
+    if (settings_.debugLog && !logFile_) {
+        util::makeDirs(plat::dataDir());
+        logFile_ = fopen(util::joinPath(plat::dataDir(), "log.txt").c_str(), "w");
+        if (!logFile_) return;
+        // Includes what happened before the setting was loaded, such as startup.
+        for (const auto& line : log_) fprintf(logFile_, "%s\n", line.c_str());
+        fflush(logFile_);
+    } else if (!settings_.debugLog && logFile_) {
+        fclose(logFile_);
+        logFile_ = nullptr;
+    }
 }
 
 } // namespace ls

@@ -5,7 +5,7 @@
 - **Favorites**: save devices, show them first on the Send tab, send to them even when discovery misses them.
 - **Quick Save for favorites**: auto-accept only from favorite devices (the official app's "Favorites" Quick Save mode).
 - **Better Album explorer**: a dedicated view locked to `sdmc:/Nintendo/Album` with thumbnails, grouped by date, without the generic file browser's ability to leave the Album.
-- **Folder options**: choose the save folder with a folder picker, and optionally sort received files into subfolders (by sender or date).
+- **Folder selection**: a Folder option on the Send tab, like the official app, for picking whole folders to send.
 
 ## Missing compared to the official app
 
@@ -23,8 +23,4 @@
 - Keep transfers going while HOME is pressed or the console sleeps (currently they pause).
 - Image previews in the incoming request dialog and the selection editor.
 - Localization.
-- On-device log viewer (the log is written to `sdmc:/switch/localsend-nx/log.txt`).
-
-## Known issues
-
-- Crashes when launched in application mode (through a game, or as an NSP forwarder from sphaira). Launching from the Album (applet mode) works.
+- On-device log viewer (turning on Debug log in Settings writes `sdmc:/switch/localsend-nx/log.txt`).

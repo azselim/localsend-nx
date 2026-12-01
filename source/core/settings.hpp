@@ -12,6 +12,7 @@ struct Settings {
     bool requirePin = false;
     std::string pin;
     std::string saveDir;
+    bool debugLog = false;
 
     bool load(const std::string& path);
     bool save(const std::string& path) const;

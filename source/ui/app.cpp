@@ -221,7 +221,11 @@ void App::activateSendFocus() {
     }
 }
 
-enum SettingsRow { RowAlias, RowQuickSave, RowRequirePin, RowPin, RowSaveDir, RowPort, RowDevice, RowIp, RowFingerprint, RowVersion, RowCount };
+// Order must match the rows in App::renderSettingsTab.
+enum SettingsRow {
+    RowAlias, RowQuickSave, RowRequirePin, RowPin, RowSaveDir, RowPort, RowDebugLog,
+    RowDevice, RowIp, RowFingerprint, RowVersion, RowCount
+};
 
 void App::activateSetting(int row) {
     ls::Settings s = core_.settings();
@@ -275,6 +279,11 @@ void App::activateSetting(int row) {
                     toast("Port changed. Other devices must use the same port.");
                 }
             }
+            break;
+        case RowDebugLog:
+            s.debugLog = !s.debugLog;
+            core_.applySettings(s);
+            toast(s.debugLog ? "Writing a log to " + util::joinPath(plat::dataDir(), "log.txt") : "Debug log off");
             break;
         case RowFingerprint: toast("Fingerprint identifies this device to others"); break;
         default: break;

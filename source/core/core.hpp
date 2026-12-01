@@ -2,6 +2,7 @@
 
 #include <atomic>
 #include <cstdint>
+#include <cstdio>
 #include <deque>
 #include <mutex>
 #include <string>
@@ -181,6 +182,9 @@ private:
 
     std::vector<Device> devices_;
     std::deque<std::string> log_;
+    // Open while the debug log setting is on.
+    FILE* logFile_ = nullptr;
+    void updateLogFile();
 
     // Server
     int listenFd_ = -1;
