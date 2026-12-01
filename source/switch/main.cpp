@@ -32,15 +32,20 @@ public:
     }
 };
 
-void loadSystemFonts(ui::Font& font) {
+// Results of the service initialization in userAppInit, logged once the log file is available.
+Result g_socketRc, g_nifmRc, g_plRc, g_romfsRc;
+
+int loadSystemFonts(ui::Font& font) {
     const PlSharedFontType types[] = {
         PlSharedFontType_Standard, PlSharedFontType_NintendoExt, PlSharedFontType_ChineseSimplified,
         PlSharedFontType_ExtChineseSimplified, PlSharedFontType_ChineseTraditional, PlSharedFontType_KO,
     };
+    int loaded = 0;
     for (PlSharedFontType type : types) {
         PlFontData data;
-        if (R_SUCCEEDED(plGetSharedFontByType(&data, type))) font.addFace(data.address, data.size);
+        if (R_SUCCEEDED(plGetSharedFontByType(&data, type)) && font.addFace(data.address, data.size)) loaded++;
     }
+    return loaded;
 }
 
 uint32_t mapButtons(u64 b) {
@@ -74,10 +79,10 @@ extern "C" void userAppInit(void) {
     cfg.tcp_rx_buf_max_size = 0x100000;
     cfg.sb_efficiency = 4;
     cfg.num_bsd_sessions = 12;
-    socketInitialize(&cfg);
-    nifmInitialize(NifmServiceType_User);
-    plInitialize(PlServiceType_User);
-    romfsInit();
+    g_socketRc = socketInitialize(&cfg);
+    g_nifmRc = nifmInitialize(NifmServiceType_User);
+    g_plRc = plInitialize(PlServiceType_User);
+    g_romfsRc = romfsInit();
 }
 
 extern "C" void userAppExit(void) {
@@ -88,16 +93,19 @@ extern "C" void userAppExit(void) {
 }
 
 int main(int argc, char** argv) {
-    ui::Font font;
-    loadSystemFonts(font);
-
     ls::Core core;
+    core.log("LocalSend NX " APP_VERSION_STRING ", applet type %d", int(appletGetAppletType()));
+    core.log("Init: socket 0x%x, nifm 0x%x, pl 0x%x, romfs 0x%x", g_socketRc, g_nifmRc, g_plRc, g_romfsRc);
+
+    ui::Font font;
+    core.log("Loaded %d system fonts", loadSystemFonts(font));
+
     std::string error;
     if (!core.start(&error)) core.log("Startup problem: %s", error.c_str());
 
     SwitchServices services;
     ui::App app(core, font, services);
-    app.loadAssets("romfs:/");
+    if (!app.loadAssets("romfs:/")) core.log("Logo not found in romfs");
 
     padConfigureInput(1, HidNpadStyleSet_NpadStandard);
     PadState pad;
@@ -107,9 +115,11 @@ int main(int argc, char** argv) {
     Framebuffer fb;
     framebufferCreate(&fb, nwindowGetDefault(), ui::kScreenW, ui::kScreenH, PIXEL_FORMAT_RGBA_8888, 2);
     framebufferMakeLinear(&fb);
+    core.log("Framebuffer ready");
 
     ui::RepeatTracker repeat;
     bool keepAwake = false;
+    bool firstFrame = true;
 
     while (appletMainLoop() && !app.exitRequested()) {
         padUpdate(&pad);
@@ -141,7 +151,12 @@ int main(int argc, char** argv) {
         ui::Canvas canvas(pixels, ui::kScreenW, ui::kScreenH, int(stride / sizeof(uint32_t)));
         app.render(canvas);
         framebufferEnd(&fb);
+        if (firstFrame) {
+            core.log("First frame shown");
+            firstFrame = false;
+        }
     }
+    core.log("Exiting");
 
     if (keepAwake) plat::setKeepAwake(false);
     framebufferClose(&fb);
