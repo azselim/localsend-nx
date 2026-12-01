@@ -5,7 +5,11 @@
 - **Favorites**: save devices, show them first on the Send tab, send to them even when discovery misses them.
 - **Quick Save for favorites**: auto-accept only from favorite devices (the official app's "Favorites" Quick Save mode).
 - **Better Album explorer**: a dedicated view locked to `sdmc:/Nintendo/Album` with thumbnails, grouped by date, without the generic file browser's ability to leave the Album.
-- **Folder selection**: a Folder option on the Send tab, like the official app, for picking whole folders to send.
+
+## Done
+
+- Folder option on the Send tab, with a folders-only browser.
+- Save folder picker (with New folder) and optional per-sender or per-date subfolders for received files.
 
 ## Missing compared to the official app
 
