@@ -148,7 +148,10 @@ void App::renderReceiveTab(Canvas& c) {
     }
 
     std::string info = util::format("Port %u  \xC2\xB7  %s  \xC2\xB7  Saving to %s", unsigned(settings_.port),
-                                    network_.multicastOk ? "Discoverable" : "Multicast unavailable", settings_.saveDir.c_str());
+                                    !settings_.discoverable ? "Hidden from other devices"
+                                    : network_.multicastOk  ? "Discoverable"
+                                                            : "Multicast unavailable",
+                                    settings_.saveDir.c_str());
     font_.drawCentered(c, cx, 626, info, 17, theme::textFaint, false, kContentW - 2 * kMargin);
 }
 
@@ -301,12 +304,15 @@ void App::renderSettingsTab(Canvas& c) {
     // Order must match SettingsRow in app.cpp.
     std::vector<Row> rows = {
         {"Device name", settings_.alias, -1, false},
+        {"Discoverable", "", settings_.discoverable ? 1 : 0, false},
         {"Quick Save", quickSaveLabel(settings_.quickSave), -1, false},
         {"Require PIN", "", settings_.requirePin ? 1 : 0, false},
         {"PIN", settings_.pin.empty() ? "Not set" : std::string(settings_.pin.size(), '*'), -1, false},
         {"Save to folder", settings_.saveDir, -1, false},
         {"Subfolders", settings_.saveSubfolder == "sender" ? "By sender" : settings_.saveSubfolder == "date" ? "By date" : "None", -1, false},
         {"Port", std::to_string(settings_.port), -1, false},
+        {"Encryption (HTTPS)", "", settings_.encryption ? 1 : 0, false},
+        {"Multicast address", settings_.multicastGroup, -1, false},
         {"Debug log", "", settings_.debugLog ? 1 : 0, false},
         {"Troubleshoot", "Help finding devices", -1, false},
         {"Device", self_.deviceModel + "  \xC2\xB7  " + ls::deviceTypeName(self_.deviceType), -1, true},

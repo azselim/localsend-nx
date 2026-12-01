@@ -20,6 +20,9 @@ const std::string& fingerprint();
 std::unique_ptr<net::Stream> connectClient(int fd, int timeoutMs, const std::atomic<bool>* cancel,
                                            std::string& peerFingerprint, std::string* error);
 
+// Server side handshake on an accepted socket, presenting the device certificate.
+std::unique_ptr<net::Stream> acceptServer(int fd, int timeoutMs, const std::atomic<bool>* cancel, std::string* error);
+
 class Sha256 {
 public:
     Sha256();

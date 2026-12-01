@@ -1,6 +1,7 @@
 #include "app.hpp"
 
 #include <algorithm>
+#include <arpa/inet.h>
 #include <cstdlib>
 #include <dirent.h>
 #include <sys/stat.h>
@@ -287,7 +288,8 @@ void App::activateSendFocus() {
 
 // Order must match the rows in App::renderSettingsTab.
 enum SettingsRow {
-    RowAlias, RowQuickSave, RowRequirePin, RowPin, RowSaveDir, RowSaveSubfolder, RowPort, RowDebugLog, RowTroubleshoot,
+    RowAlias, RowDiscoverable, RowQuickSave, RowRequirePin, RowPin, RowSaveDir, RowSaveSubfolder, RowPort, RowEncryption,
+    RowMulticast, RowDebugLog, RowTroubleshoot,
     RowDevice, RowIp, RowFingerprint, RowVersion, RowCount
 };
 
@@ -343,6 +345,31 @@ void App::activateSetting(int row) {
             toast(s.debugLog ? "Writing a log to " + util::joinPath(plat::dataDir(), "log.txt") : "Debug log off");
             break;
         case RowTroubleshoot: showTroubleshoot(); break;
+        case RowDiscoverable:
+            s.discoverable = !s.discoverable;
+            core_.applySettings(s);
+            toast(s.discoverable ? "Other devices can find this Switch" : "Hidden: this Switch can still send and receive by IP");
+            break;
+        case RowEncryption:
+            s.encryption = !s.encryption;
+            core_.applySettings(s);
+            toast(s.encryption ? "Receiving over HTTPS" : "Receiving over plain HTTP");
+            break;
+        case RowMulticast:
+            if (services_.editText("Multicast address (default 224.0.0.167)", s.multicastGroup, value, 15, true)) {
+                value = util::trim(value);
+                if (value.empty()) value = ls::kMulticastGroup;
+                uint32_t addr;
+                uint32_t first = util::parseIpv4(value, addr) ? (ntohl(addr) >> 24) : 0;
+                if (first < 224 || first > 239) {
+                    toast("Use a multicast address from 224.0.0.0 to 239.255.255.255");
+                } else if (value != s.multicastGroup) {
+                    s.multicastGroup = value;
+                    core_.applySettings(s);
+                    toast("Other devices must use the same multicast address");
+                }
+            }
+            break;
         case RowFingerprint: toast("Fingerprint identifies this device to others"); break;
         default: break;
     }

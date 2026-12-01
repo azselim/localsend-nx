@@ -134,6 +134,9 @@ int main(int argc, char** argv) {
     s.alias = "Mystic Pineapple";
     s.port = 53340;
     s.quickSave = ls::QuickSave::Off;
+    s.encryption = false;
+    s.discoverable = true;
+    s.multicastGroup = "224.0.0.167";
     s.favorites.clear();
     ls::FavoriteDevice pixel;
     pixel.fingerprint = "BBBB";
@@ -223,8 +226,7 @@ int main(int argc, char** argv) {
     press(app, ui::BtnLeft);
     savePng(outDir + "/5-settings.png");
     press(app, ui::BtnRight);
-    for (int i = 0; i < 12; i++) press(app, ui::BtnDown);
-    for (int i = 0; i < 4; i++) press(app, ui::BtnUp);
+    for (int i = 0; i < 11; i++) press(app, ui::BtnDown);
     press(app, ui::BtnA);
     savePng(outDir + "/5b-troubleshoot.png");
     press(app, ui::BtnA);

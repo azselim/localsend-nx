@@ -95,23 +95,26 @@ Settings Core::settings() const {
 }
 
 void Core::applySettings(const Settings& s) {
-    bool portChanged, aliasChanged;
+    bool restartServer, rebind, announce;
     {
         std::lock_guard<std::mutex> lock(mutex_);
-        portChanged = s.port != settings_.port;
-        aliasChanged = s.alias != settings_.alias;
+        restartServer = s.port != settings_.port || s.encryption != settings_.encryption;
+        rebind = restartServer || s.multicastGroup != settings_.multicastGroup;
+        // Let other devices see the change.
+        announce = s.alias != settings_.alias || (s.discoverable && !settings_.discoverable);
         settings_ = s;
         settings_.save(settingsPath());
         updateLogFile();
     }
-    if (portChanged && started_) {
+    if (restartServer && started_) {
         stopServer();
         std::string error;
         if (!startServer(&error)) log("Server failed: %s", error.c_str());
+    }
+    if (rebind && started_) {
         std::lock_guard<std::mutex> lock(mutex_);
         rebindDiscovery_ = true;
-    } else if (aliasChanged) {
-        // Let other devices see the new alias.
+    } else if (announce) {
         scheduleAnnouncements();
     }
 }
@@ -122,6 +125,7 @@ DeviceInfo Core::self() const {
         std::lock_guard<std::mutex> lock(mutex_);
         info.alias = settings_.alias;
         info.port = settings_.port;
+        info.https = settings_.encryption;
     }
     info.version = kProtocolVersion;
     info.deviceModel = plat::deviceModel();
@@ -131,7 +135,6 @@ DeviceInfo Core::self() const {
     info.deviceType = DeviceType::Desktop;
 #endif
     info.fingerprint = tls::fingerprint();
-    info.https = false;
     info.download = false;
     return info;
 }

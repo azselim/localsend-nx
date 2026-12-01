@@ -23,7 +23,7 @@ void Core::scheduleAnnouncements() {
     announceAt_.push_back(now + 2500);
 }
 
-int Core::openMulticastSocket(uint32_t localIp, uint16_t port, std::string* error) {
+int Core::openMulticastSocket(uint32_t localIp, uint16_t port, const std::string& group, std::string* error) {
     int fd = socket(AF_INET, SOCK_DGRAM, 0);
     if (fd < 0) {
         if (error) *error = util::format("socket() failed: %s", strerror(errno));
@@ -44,7 +44,7 @@ int Core::openMulticastSocket(uint32_t localIp, uint16_t port, std::string* erro
         return -1;
     }
     ip_mreq mreq{};
-    util::parseIpv4(kMulticastGroup, mreq.imr_multiaddr.s_addr);
+    util::parseIpv4(group, mreq.imr_multiaddr.s_addr);
     mreq.imr_interface.s_addr = localIp;
     if (setsockopt(fd, IPPROTO_IP, IP_ADD_MEMBERSHIP, &mreq, sizeof(mreq)) != 0) {
         if (error) *error = util::format("joining multicast group failed: %s", strerror(errno));
@@ -60,12 +60,12 @@ int Core::openMulticastSocket(uint32_t localIp, uint16_t port, std::string* erro
     return fd;
 }
 
-void Core::sendMulticast(int sock, uint16_t port, bool announce) {
+void Core::sendMulticast(int sock, uint16_t port, const std::string& group, bool announce) {
     std::string payload = self().toJson(DeviceInfo::Shape::Multicast, announce).dump();
     sockaddr_in to{};
     to.sin_family = AF_INET;
     to.sin_port = htons(port);
-    util::parseIpv4(kMulticastGroup, to.sin_addr.s_addr);
+    util::parseIpv4(group, to.sin_addr.s_addr);
     sendto(sock, payload.data(), payload.size(), 0, reinterpret_cast<sockaddr*>(&to), sizeof(to));
 }
 
@@ -76,7 +76,7 @@ void Core::handleDatagram(const char* data, size_t len, const std::string& fromI
     if (info.fingerprint == self().fingerprint) return;
     bool announce = v["announce"].asBool(false) || v["announcement"].asBool(false);
     addDevice(info, fromIp);
-    if (announce) {
+    if (announce && settings().discoverable) {
         RegisterJob job;
         job.ip = fromIp;
         job.port = info.port;
@@ -99,6 +99,7 @@ void Core::discoveryLoop() {
     int sock = -1;
     uint32_t boundIp = 0;
     uint16_t boundPort = 0;
+    std::string boundGroup;
     uint64_t lastCheck = 0;
     std::vector<char> buf(65536);
 
@@ -114,7 +115,9 @@ void Core::discoveryLoop() {
             lastCheck = now;
             uint32_t ip = 0, mask = 0;
             bool online = plat::localIpv4(ip, mask);
-            uint16_t port = settings().port;
+            Settings st = settings();
+            uint16_t port = st.port;
+            std::string group = st.multicastGroup;
             {
                 std::lock_guard<std::mutex> lock(mutex_);
                 localIp_ = online ? util::ipToString(ip) : "";
@@ -125,19 +128,20 @@ void Core::discoveryLoop() {
                 std::lock_guard<std::mutex> lock(mutex_);
                 multicastOk_ = false;
                 multicastError_ = "Not connected to a network";
-            } else if (rebind || sock < 0 || ip != boundIp || port != boundPort) {
+            } else if (rebind || sock < 0 || ip != boundIp || port != boundPort || group != boundGroup) {
                 if (sock >= 0) ::close(sock);
                 std::string error;
-                sock = openMulticastSocket(ip, port, &error);
+                sock = openMulticastSocket(ip, port, group, &error);
                 boundIp = ip;
                 boundPort = port;
+                boundGroup = group;
                 {
                     std::lock_guard<std::mutex> lock(mutex_);
                     multicastOk_ = sock >= 0;
                     multicastError_ = error;
                 }
                 if (sock >= 0) {
-                    log("Multicast discovery active on %s:%u", util::ipToString(ip).c_str(), unsigned(port));
+                    log("Multicast discovery active on %s:%u (group %s)", util::ipToString(ip).c_str(), unsigned(port), group.c_str());
                     scheduleAnnouncements();
                 } else {
                     log("Multicast unavailable: %s", error.c_str());
@@ -164,8 +168,10 @@ void Core::discoveryLoop() {
             reply = udpReplyPending_;
             udpReplyPending_ = false;
         }
-        if (dueAnnouncements > 0) sendMulticast(sock, boundPort, true);
-        if (reply) sendMulticast(sock, boundPort, false);
+        // A hidden device only listens.
+        bool discoverable = settings().discoverable;
+        if (dueAnnouncements > 0 && discoverable) sendMulticast(sock, boundPort, boundGroup, true);
+        if (reply && discoverable) sendMulticast(sock, boundPort, boundGroup, false);
 
         if (net::waitFd(sock, POLLIN, 100, &stop_) != 1) continue;
         while (true) {
@@ -196,7 +202,10 @@ void Core::registerLoop() {
             continue;
         }
 
-        std::string body = self().toJson(DeviceInfo::Shape::Register).dump();
+        DeviceInfo me = self();
+        std::string body = me.toJson(DeviceInfo::Shape::Register).dump();
+        // Registering tells the other device about this one; a hidden device only asks for its info.
+        bool hidden = !settings().discoverable;
         bool ok = false;
         for (int attempt = 0; attempt < (job.tryBoth ? 2 : 1) && !ok && !stop_; attempt++) {
             bool https = job.tryBoth ? attempt == 0 : job.https;
@@ -204,9 +213,14 @@ void Core::registerLoop() {
             req.https = https;
             req.host = job.ip;
             req.port = job.port;
-            req.target = kApiRegister;
-            req.body = body;
-            req.contentType = "application/json";
+            if (hidden) {
+                req.method = "GET";
+                req.target = std::string(kApiInfo) + http::buildQuery({{"fingerprint", me.fingerprint}});
+            } else {
+                req.target = kApiRegister;
+                req.body = body;
+                req.contentType = "application/json";
+            }
             req.connectTimeoutMs = 2000;
             req.ioTimeoutMs = 4000;
             req.responseTimeoutMs = 4000;
@@ -233,7 +247,7 @@ void Core::registerLoop() {
             std::lock_guard<std::mutex> lock(mutex_);
             notices_.push_back(util::format("No LocalSend device answered at %s:%u", job.ip.c_str(), unsigned(job.port)));
         }
-        if (!ok && job.fromAnnouncement) {
+        if (!ok && job.fromAnnouncement && !hidden) {
             // Fall back to answering over multicast.
             std::lock_guard<std::mutex> lock(mutex_);
             udpReplyPending_ = true;

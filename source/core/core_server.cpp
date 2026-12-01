@@ -128,9 +128,20 @@ void Core::workerLoop() {
 }
 
 void Core::handleConnection(int fd) {
-    net::SocketStream stream(fd);
-    stream.setCancel(&serverStop_);
     std::string ip = net::peerIp(fd);
+    std::unique_ptr<net::Stream> owned;
+    if (settings().encryption) {
+        std::string error;
+        owned = tls::acceptServer(fd, 10000, &serverStop_, &error);
+        if (!owned) {
+            log("TLS from %s failed: %s", ip.c_str(), error.c_str());
+            return;
+        }
+    } else {
+        owned = std::make_unique<net::SocketStream>(fd);
+    }
+    net::Stream& stream = *owned;
+    stream.setCancel(&serverStop_);
     http::BufferedReader reader(stream);
     bool keepAlive = true;
     int served = 0;
@@ -153,7 +164,8 @@ void Core::handleRequest(net::Stream& s, http::BodyReader& body, const http::Req
         handleRegister(s, body, ip, keepAlive);
     } else if (path == kApiInfo) {
         body.drain();
-        http::writeResponse(s, 200, self().toJson(DeviceInfo::Shape::RegisterReply).dump(), "application/json", keepAlive);
+        if (!settings().discoverable) http::writeJsonError(s, 403, "Not discoverable", keepAlive);
+        else http::writeResponse(s, 200, self().toJson(DeviceInfo::Shape::RegisterReply).dump(), "application/json", keepAlive);
     } else if (path == kApiPrepareUpload && req.method == "POST") {
         handlePrepareUpload(s, body, req, ip, keepAlive);
     } else if (path == kApiUpload && req.method == "POST") {
@@ -179,6 +191,10 @@ void Core::handleRegister(net::Stream& s, http::BodyReader& body, const std::str
         return;
     }
     addDevice(info, ip);
+    if (!settings().discoverable) {
+        http::writeJsonError(s, 403, "Not discoverable", keepAlive);
+        return;
+    }
     http::writeResponse(s, 200, self().toJson(DeviceInfo::Shape::RegisterReply).dump(), "application/json", keepAlive);
 }
 

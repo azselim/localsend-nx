@@ -22,6 +22,9 @@ bool Settings::load(const std::string& path) {
     saveDir = v["saveDir"].asString(saveDir);
     saveSubfolder = v["saveSubfolder"].asString(saveSubfolder);
     debugLog = v["debugLog"].asBool(debugLog);
+    encryption = v["encryption"].asBool(encryption);
+    discoverable = v["discoverable"].asBool(discoverable);
+    multicastGroup = v["multicastGroup"].asString(multicastGroup);
     favorites.clear();
     for (const auto& f : v["favorites"].elements()) {
         FavoriteDevice fav;
@@ -49,6 +52,9 @@ bool Settings::save(const std::string& path) const {
     v.set("saveDir", saveDir);
     v.set("saveSubfolder", saveSubfolder);
     v.set("debugLog", debugLog);
+    v.set("encryption", encryption);
+    v.set("discoverable", discoverable);
+    v.set("multicastGroup", multicastGroup);
     json::Value favs = json::Value::array();
     for (const auto& f : favorites) {
         json::Value fv = json::Value::object();

@@ -198,8 +198,8 @@ private:
     void discoveryLoop();
     void registerLoop();
     void scanLoop();
-    int openMulticastSocket(uint32_t localIp, uint16_t port, std::string* error);
-    void sendMulticast(int sock, uint16_t port, bool announce);
+    int openMulticastSocket(uint32_t localIp, uint16_t port, const std::string& group, std::string* error);
+    void sendMulticast(int sock, uint16_t port, const std::string& group, bool announce);
     void handleDatagram(const char* data, size_t len, const std::string& fromIp);
     void queueRegister(const RegisterJob& job);
     void scheduleAnnouncements();

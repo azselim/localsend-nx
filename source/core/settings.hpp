@@ -30,6 +30,11 @@ struct Settings {
     // Subfolder for received files: "none", "sender" or "date".
     std::string saveSubfolder = "none";
     bool debugLog = false;
+    // Serve HTTPS with the device certificate instead of plain HTTP.
+    bool encryption = false;
+    // When off, this device does not announce itself or answer discovery, but can still send.
+    bool discoverable = true;
+    std::string multicastGroup = "224.0.0.167";
     std::vector<FavoriteDevice> favorites;
 
     bool load(const std::string& path);

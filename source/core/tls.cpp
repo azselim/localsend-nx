@@ -35,6 +35,7 @@ namespace {
 mbedtls_x509_crt g_cert;
 mbedtls_pk_context g_key;
 mbedtls_ssl_config g_conf;
+mbedtls_ssl_config g_srvConf;
 std::string g_fingerprint;
 bool g_ready = false;
 
@@ -129,9 +130,9 @@ public:
         mbedtls_ssl_free(&ssl_);
     }
 
-    bool handshake(std::string& peerFingerprint, std::string* error) {
+    bool handshake(const mbedtls_ssl_config* conf, bool requirePeerCert, std::string& peerFingerprint, std::string* error) {
         syncSocket();
-        int r = mbedtls_ssl_setup(&ssl_, &g_conf);
+        int r = mbedtls_ssl_setup(&ssl_, conf);
         if (r != 0) {
             if (error) *error = "TLS setup failed: " + errorText(r);
             return false;
@@ -143,11 +144,11 @@ public:
             return false;
         }
         const mbedtls_x509_crt* peer = mbedtls_ssl_get_peer_cert(&ssl_);
-        if (!peer) {
+        if (!peer && requirePeerCert) {
             if (error) *error = "server sent no certificate";
             return false;
         }
-        peerFingerprint = sha256Hex(peer->raw.p, peer->raw.len, true);
+        if (peer) peerFingerprint = sha256Hex(peer->raw.p, peer->raw.len, true);
         open_ = true;
         return true;
     }
@@ -240,6 +241,17 @@ bool initIdentity(const std::string& dir, std::string* error) {
         if (error) *error = "TLS certificate setup failed: " + errorText(r);
         return false;
     }
+
+    // Server side for the encrypted (HTTPS) mode. Senders are identified by the info they send, not a client certificate.
+    mbedtls_ssl_config_init(&g_srvConf);
+    if ((r = mbedtls_ssl_config_defaults(&g_srvConf, MBEDTLS_SSL_IS_SERVER, MBEDTLS_SSL_TRANSPORT_STREAM,
+                                         MBEDTLS_SSL_PRESET_DEFAULT)) != 0 ||
+        (r = mbedtls_ssl_conf_own_cert(&g_srvConf, &g_cert, &g_key)) != 0) {
+        if (error) *error = "TLS server setup failed: " + errorText(r);
+        return false;
+    }
+    mbedtls_ssl_conf_authmode(&g_srvConf, MBEDTLS_SSL_VERIFY_NONE);
+    mbedtls_ssl_conf_rng(&g_srvConf, rng, nullptr);
     g_ready = true;
     return true;
 }
@@ -258,7 +270,21 @@ std::unique_ptr<net::Stream> connectClient(int fd, int timeoutMs, const std::ato
     auto stream = std::make_unique<TlsStream>(fd);
     stream->setTimeout(timeoutMs);
     stream->setCancel(cancel);
-    if (!stream->handshake(peerFingerprint, error)) return nullptr;
+    if (!stream->handshake(&g_conf, true, peerFingerprint, error)) return nullptr;
+    return stream;
+}
+
+std::unique_ptr<net::Stream> acceptServer(int fd, int timeoutMs, const std::atomic<bool>* cancel, std::string* error) {
+    if (!g_ready) {
+        net::closeFd(fd);
+        if (error) *error = "TLS is not initialized";
+        return nullptr;
+    }
+    auto stream = std::make_unique<TlsStream>(fd);
+    stream->setTimeout(timeoutMs);
+    stream->setCancel(cancel);
+    std::string peer;
+    if (!stream->handshake(&g_srvConf, false, peer, error)) return nullptr;
     return stream;
 }
 

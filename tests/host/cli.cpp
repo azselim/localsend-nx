@@ -3,7 +3,8 @@
 //   localsend-cli serve
 //   localsend-cli send <ip> <port> <http|https> <fingerprint|-> <file-or-text>...
 //
-// Environment: LSNX_DATA (data directory), LSNX_PORT, LSNX_ALIAS, LSNX_QUICKSAVE=1|fav, LSNX_PIN.
+// Environment: LSNX_DATA (data directory), LSNX_PORT, LSNX_ALIAS, LSNX_QUICKSAVE=1|fav, LSNX_PIN,
+// LSNX_ENCRYPT=1, LSNX_HIDDEN=1, LSNX_MCAST, LSNX_FAVORITE, LSNX_SUBFOLDER.
 
 #include <csignal>
 #include <cstdio>
@@ -67,6 +68,9 @@ int main(int argc, char** argv) {
     if (const char* v = getenv("LSNX_PORT")) s.port = uint16_t(atoi(v));
     if (const char* v = getenv("LSNX_QUICKSAVE")) s.quickSave = strcmp(v, "1") == 0 ? ls::QuickSave::On : strcmp(v, "fav") == 0 ? ls::QuickSave::Favorites : ls::QuickSave::Off;
     if (const char* v = getenv("LSNX_SUBFOLDER")) s.saveSubfolder = v;
+    if (const char* v = getenv("LSNX_ENCRYPT")) s.encryption = strcmp(v, "1") == 0;
+    if (const char* v = getenv("LSNX_HIDDEN")) s.discoverable = strcmp(v, "1") != 0;
+    if (const char* v = getenv("LSNX_MCAST")) s.multicastGroup = v;
     // LSNX_FAVORITE=<fingerprint>@<ip> replaces the favorites with that one device.
     if (const char* v = getenv("LSNX_FAVORITE")) {
         std::string spec = v;
