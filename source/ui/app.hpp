@@ -109,6 +109,8 @@ private:
     void browserToggle(const BrowserEntry& e);
     void browserBack();
     void selectCurrentFolder();
+    void chooseSaveFolder();
+    void createFolder();
     bool isSelected(const std::string& path) const;
     void removeSelection(size_t index);
     void dismissTransfer();

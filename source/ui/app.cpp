@@ -224,7 +224,7 @@ void App::activateSendFocus() {
 
 // Order must match the rows in App::renderSettingsTab.
 enum SettingsRow {
-    RowAlias, RowQuickSave, RowRequirePin, RowPin, RowSaveDir, RowPort, RowDebugLog,
+    RowAlias, RowQuickSave, RowRequirePin, RowPin, RowSaveDir, RowSaveSubfolder, RowPort, RowDebugLog,
     RowDevice, RowIp, RowFingerprint, RowVersion, RowCount
 };
 
@@ -257,17 +257,10 @@ void App::activateSetting(int row) {
                 core_.applySettings(s);
             }
             break;
-        case RowSaveDir:
-            if (services_.editText("Save received files to", s.saveDir, value, 200, false)) {
-                value = util::trim(value);
-                while (value.size() > 1 && value.back() == '/' && value[value.size() - 2] != ':') value.pop_back();
-                if (value.empty() || !util::makeDirs(value)) {
-                    toast("Could not create that folder");
-                } else {
-                    s.saveDir = value;
-                    core_.applySettings(s);
-                }
-            }
+        case RowSaveDir: openBrowser(s.saveDir, BrowserMode::SaveFolder); break;
+        case RowSaveSubfolder:
+            s.saveSubfolder = s.saveSubfolder == "none" ? "sender" : s.saveSubfolder == "sender" ? "date" : "none";
+            core_.applySettings(s);
             break;
         case RowPort:
             if (services_.editText("Port", std::to_string(s.port), value, 5, true)) {
@@ -297,6 +290,30 @@ void App::openBrowser(const std::string& path, BrowserMode mode) {
     loadDirectory(util::isDirectory(path) ? path : std::string(kBrowseRoot));
 }
 
+void App::chooseSaveFolder() {
+    ls::Settings s = core_.settings();
+    s.saveDir = browserPath_;
+    core_.applySettings(s);
+    browserOpen_ = false;
+    toast("Received files will be saved to " + browserPath_);
+}
+
+void App::createFolder() {
+    std::string name;
+    if (!services_.editText("New folder name", "", name, 64, false)) return;
+    name = util::trim(name);
+    if (name.empty() || name == "." || name == ".." || name.find_first_of("/\\:*?\"<>|") != std::string::npos) {
+        toast("That folder name is not allowed");
+        return;
+    }
+    std::string path = util::joinPath(browserPath_, name);
+    if (!util::makeDirs(path)) {
+        toast("Could not create that folder");
+        return;
+    }
+    loadDirectory(path);
+}
+
 void App::selectCurrentFolder() {
     if (browserPath_ == kBrowseRoot) {
         toast("Open a folder first, or pick one from the list");
@@ -313,7 +330,7 @@ void App::loadDirectory(const std::string& path) {
     entries_.clear();
     browserError_.clear();
     browserPath_ = path;
-    lastBrowserPath_ = path;
+    if (browserMode_ != BrowserMode::SaveFolder) lastBrowserPath_ = path;
     browserList_ = ListView();
     DIR* dir = opendir(path.c_str());
     if (!dir) {
@@ -471,6 +488,14 @@ std::vector<App::Hint> App::hints() {
             break;
         case Ctx::Browser: {
             bool onDir = browserList_.focus < int(entries_.size()) && entries_[size_t(browserList_.focus)].dir;
+            if (browserMode_ == BrowserMode::SaveFolder) {
+                if (!entries_.empty()) h.push_back({'A', "Open", [this] { browserActivate(); }});
+                h.push_back({'X', "Save here", [this] { chooseSaveFolder(); }});
+                h.push_back({'Y', "New folder", [this] { createFolder(); }});
+                h.push_back({'B', "Back", [this] { browserBack(); }});
+                h.push_back({'+', "Cancel", [this] { browserOpen_ = false; }});
+                break;
+            }
             if (browserMode_ == BrowserMode::Folders) {
                 if (!entries_.empty()) {
                     h.push_back({'A', "Open", [this] { browserActivate(); }});

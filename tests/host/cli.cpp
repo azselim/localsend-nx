@@ -66,6 +66,7 @@ int main(int argc, char** argv) {
     if (const char* v = getenv("LSNX_ALIAS")) s.alias = v;
     if (const char* v = getenv("LSNX_PORT")) s.port = uint16_t(atoi(v));
     if (const char* v = getenv("LSNX_QUICKSAVE")) s.quickSave = strcmp(v, "1") == 0;
+    if (const char* v = getenv("LSNX_SUBFOLDER")) s.saveSubfolder = v;
     if (const char* v = getenv("LSNX_PIN")) {
         s.requirePin = true;
         s.pin = v;

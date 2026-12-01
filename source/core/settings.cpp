@@ -17,6 +17,7 @@ bool Settings::load(const std::string& path) {
     requirePin = v["requirePin"].asBool(requirePin);
     pin = v["pin"].asString(pin);
     saveDir = v["saveDir"].asString(saveDir);
+    saveSubfolder = v["saveSubfolder"].asString(saveSubfolder);
     debugLog = v["debugLog"].asBool(debugLog);
     return true;
 }
@@ -29,6 +30,7 @@ bool Settings::save(const std::string& path) const {
     v.set("requirePin", requirePin);
     v.set("pin", pin);
     v.set("saveDir", saveDir);
+    v.set("saveSubfolder", saveSubfolder);
     v.set("debugLog", debugLog);
     util::makeDirs(util::parentPath(path));
     return util::writeFileAtomic(path, v.dump());

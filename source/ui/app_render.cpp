@@ -281,6 +281,7 @@ void App::renderSettingsTab(Canvas& c) {
         {"Require PIN", "", settings_.requirePin ? 1 : 0, false},
         {"PIN", settings_.pin.empty() ? "Not set" : std::string(settings_.pin.size(), '*'), -1, false},
         {"Save to folder", settings_.saveDir, -1, false},
+        {"Subfolders", settings_.saveSubfolder == "sender" ? "By sender" : settings_.saveSubfolder == "date" ? "By date" : "None", -1, false},
         {"Port", std::to_string(settings_.port), -1, false},
         {"Debug log", "", settings_.debugLog ? 1 : 0, false},
         {"Device", self_.deviceModel + "  \xC2\xB7  " + ls::deviceTypeName(self_.deviceType), -1, true},
@@ -402,7 +403,7 @@ void App::renderProgress(Canvas& c, bool receiving) {
         switch (incoming_.state) {
             case ls::IncomingState::Receiving: title = "Receiving files"; active = true; break;
             case ls::IncomingState::Finished: title = "Files received"; messageColor = theme::success;
-                message = "Saved to " + settings_.saveDir; break;
+                message = "Saved to " + incoming_.saveDir; break;
             case ls::IncomingState::Canceled: title = "Transfer canceled"; messageColor = theme::danger; break;
             case ls::IncomingState::Failed: title = "Finished with errors"; messageColor = theme::danger; break;
             default: break;
@@ -528,12 +529,20 @@ void App::renderBrowser(Canvas& c) {
     int x0 = kContentX + kMargin, w = kContentW - 2 * kMargin;
 
     bool folderMode = browserMode_ != BrowserMode::Files;
-    font_.draw(c, x0, 22, folderMode ? "Choose folders" : "Choose files", 32, theme::text, true);
-    uint64_t total = 0;
-    for (const auto& s : selection_) total += s.size;
-    std::string summary = selection_.empty() ? "Nothing selected" : util::format("%zu selected", selection_.size());
-    if (total > 0) summary += "  \xC2\xB7  " + util::formatSize(total);
-    font_.drawRight(c, x0 + w, 30, summary, 20, selection_.empty() ? theme::textFaint : theme::primary);
+    bool picking = browserMode_ == BrowserMode::SaveFolder;
+    if (picking) {
+        font_.draw(c, x0, 22, "Save received files to", 32, theme::text, true);
+        std::string now = "Now: " + settings_.saveDir;
+        int nowW = std::min(font_.measure(now, 18), w - 420);
+        font_.draw(c, x0 + w - nowW, 30, now, 18, theme::textFaint, false, nowW);
+    } else {
+        font_.draw(c, x0, 22, folderMode ? "Choose folders" : "Choose files", 32, theme::text, true);
+        uint64_t total = 0;
+        for (const auto& s : selection_) total += s.size;
+        std::string summary = selection_.empty() ? "Nothing selected" : util::format("%zu selected", selection_.size());
+        if (total > 0) summary += "  \xC2\xB7  " + util::formatSize(total);
+        font_.drawRight(c, x0 + w, 30, summary, 20, selection_.empty() ? theme::textFaint : theme::primary);
+    }
 
     // Path with a back button.
     c.fillRoundRect(x0, 70, 44, 36, 12, theme::surface);
@@ -544,7 +553,9 @@ void App::renderBrowser(Canvas& c) {
     int listY = 122, listH = kContentH - listY - 10, rowH = 60;
     browserList_.layout(int(entries_.size()), rowH, listH);
     if (!browserError_.empty() || entries_.empty()) {
-        std::string empty = folderMode ? "No folders inside. Press X to choose this one." : "This folder is empty";
+        std::string empty = picking      ? "No folders inside. Press X to save here."
+                            : folderMode ? "No folders inside. Press X to choose this one."
+                                         : "This folder is empty";
         font_.drawCentered(c, x0 + w / 2, listY + 80, browserError_.empty() ? empty : browserError_, 22, theme::textDim);
         return;
     }
@@ -555,16 +566,23 @@ void App::renderBrowser(Canvas& c) {
         if (y + rowH < listY || y > listY + listH) continue;
         const auto& e = entries_[i];
         bool focused = browserList_.focus == int(i);
-        bool selected = isSelected(e.path);
+        bool selected = !picking && isSelected(e.path);
         int h = rowH - 6;
         if (focused) c.fillRoundRect(x0, y, w, h, 12, theme::surfaceHigh);
         else if (selected) c.fillRoundRect(x0, y, w, h, 12, theme::surface);
         if (e.dir) drawIcon(c, Icon::Folder, float(x0 + 30), float(y + h / 2), 32, theme::primary);
         else drawIcon(c, fileIcon(util::mimeType(e.name)), float(x0 + 30), float(y + h / 2), 30, theme::textDim);
         font_.draw(c, x0 + 62, y + h / 2 - font_.lineHeight(21) / 2, e.name, 21, theme::text, false, w - 300);
+        int index = int(i);
+        if (picking) {
+            hit(Rect{x0, std::max(y, listY), w, h}, [this, index] {
+                browserList_.focus = index;
+                browserActivate();
+            });
+            continue;
+        }
         font_.drawRight(c, x0 + w - 64, y + h / 2 - font_.lineHeight(18) / 2, e.dir ? "Folder" : util::formatSize(e.size), 18, theme::textFaint);
         if (!e.dir || selected || folderMode) drawCheckCircle(c, float(x0 + w - 30), float(y + h / 2), 13, selected);
-        int index = int(i);
         // Tapping the check mark selects; tapping elsewhere opens folders or selects files.
         hit(Rect{x0, std::max(y, listY), w - 64, h}, [this, index] {
             browserList_.focus = index;

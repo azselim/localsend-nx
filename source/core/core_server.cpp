@@ -2,6 +2,7 @@
 #include <cerrno>
 #include <cstdio>
 #include <cstring>
+#include <ctime>
 #include <netinet/in.h>
 #include <netinet/tcp.h>
 #include <poll.h>
@@ -270,6 +271,20 @@ void Core::handlePrepareUpload(net::Stream& s, http::BodyReader& body, const htt
     {
         std::lock_guard<std::mutex> lock(mutex_);
         incoming_.sessionId = util::uuidV4();
+        incoming_.saveDir = settings_.saveDir;
+        if (settings_.saveSubfolder == "sender") {
+            std::string name = incoming_.sender.alias;
+            for (char& ch : name) {
+                if (ch == '/' || ch == '\\') ch = '_';
+            }
+            name = util::sanitizeRelativePath(name);
+            incoming_.saveDir = util::joinPath(incoming_.saveDir, name.empty() ? "Unknown" : name);
+        } else if (settings_.saveSubfolder == "date") {
+            time_t t = time(nullptr);
+            char day[16];
+            strftime(day, sizeof day, "%Y-%m-%d", localtime(&t));
+            incoming_.saveDir = util::joinPath(incoming_.saveDir, day);
+        }
         incoming_.state = IncomingState::Receiving;
         incoming_.startedMs = plat::nowMs();
         json::Value tokens = json::Value::object();
@@ -338,7 +353,7 @@ void Core::handleUpload(net::Stream& s, http::BodyReader& body, const http::Requ
             return;
         }
 
-        std::string root = settings_.saveDir;
+        std::string root = incoming_.saveDir;
         std::string rel = util::sanitizeRelativePath(file->dto.fileName);
         dest = util::uniquePath(util::joinPath(root, rel));
         util::makeDirs(util::parentPath(dest));

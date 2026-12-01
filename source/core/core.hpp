@@ -56,6 +56,7 @@ struct Incoming {
     DeviceInfo sender;
     std::string senderIp;
     std::string sessionId;
+    std::string saveDir;
     std::vector<TransferFile> files;
     uint64_t startedMs = 0;
     uint64_t finishedMs = 0;
