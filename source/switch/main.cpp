@@ -1,0 +1,150 @@
+#include <cstdio>
+#include <cstring>
+#include <switch.h>
+#include <vector>
+
+#include "app.hpp"
+#include "core.hpp"
+#include "platform.hpp"
+
+namespace {
+
+class SwitchServices : public ui::Services {
+public:
+    bool editText(const std::string& header, const std::string& initial, std::string& out, size_t maxLen,
+                  bool numeric) override {
+        SwkbdConfig kbd;
+        if (R_FAILED(swkbdCreate(&kbd, 0))) return false;
+        swkbdConfigMakePresetDefault(&kbd);
+        if (numeric) swkbdConfigSetType(&kbd, SwkbdType_NumPad);
+        swkbdConfigSetHeaderText(&kbd, header.c_str());
+        swkbdConfigSetGuideText(&kbd, header.c_str());
+        swkbdConfigSetInitialText(&kbd, initial.c_str());
+        swkbdConfigSetStringLenMax(&kbd, u32(maxLen));
+        // Multi-line input keeps the return key for long text messages.
+        if (maxLen > 256) swkbdConfigSetReturnButtonFlag(&kbd, 1);
+        std::vector<char> buf(maxLen * 4 + 1);
+        Result rc = swkbdShow(&kbd, buf.data(), buf.size());
+        swkbdClose(&kbd);
+        if (R_FAILED(rc)) return false;
+        out = buf.data();
+        return true;
+    }
+};
+
+void loadSystemFonts(ui::Font& font) {
+    const PlSharedFontType types[] = {
+        PlSharedFontType_Standard, PlSharedFontType_NintendoExt, PlSharedFontType_ChineseSimplified,
+        PlSharedFontType_ExtChineseSimplified, PlSharedFontType_ChineseTraditional, PlSharedFontType_KO,
+    };
+    for (PlSharedFontType type : types) {
+        PlFontData data;
+        if (R_SUCCEEDED(plGetSharedFontByType(&data, type))) font.addFace(data.address, data.size);
+    }
+}
+
+uint32_t mapButtons(u64 b) {
+    uint32_t out = 0;
+    if (b & HidNpadButton_A) out |= ui::BtnA;
+    if (b & HidNpadButton_B) out |= ui::BtnB;
+    if (b & HidNpadButton_X) out |= ui::BtnX;
+    if (b & HidNpadButton_Y) out |= ui::BtnY;
+    if (b & HidNpadButton_L) out |= ui::BtnL;
+    if (b & HidNpadButton_R) out |= ui::BtnR;
+    if (b & HidNpadButton_ZL) out |= ui::BtnZL;
+    if (b & HidNpadButton_ZR) out |= ui::BtnZR;
+    if (b & HidNpadButton_Plus) out |= ui::BtnPlus;
+    if (b & HidNpadButton_Minus) out |= ui::BtnMinus;
+    if (b & (HidNpadButton_Up | HidNpadButton_StickLUp)) out |= ui::BtnUp;
+    if (b & (HidNpadButton_Down | HidNpadButton_StickLDown)) out |= ui::BtnDown;
+    if (b & (HidNpadButton_Left | HidNpadButton_StickLLeft)) out |= ui::BtnLeft;
+    if (b & (HidNpadButton_Right | HidNpadButton_StickLRight)) out |= ui::BtnRight;
+    return out;
+}
+
+} // namespace
+
+extern "C" void userAppInit(void) {
+    // The server, discovery and sender threads each block in poll() at the same time,
+    // and every concurrent call needs its own BSD session.
+    SocketInitConfig cfg = *socketGetDefaultInitConfig();
+    cfg.tcp_tx_buf_size = 0x40000;
+    cfg.tcp_rx_buf_size = 0x40000;
+    cfg.tcp_tx_buf_max_size = 0x100000;
+    cfg.tcp_rx_buf_max_size = 0x100000;
+    cfg.sb_efficiency = 4;
+    cfg.num_bsd_sessions = 12;
+    socketInitialize(&cfg);
+    nifmInitialize(NifmServiceType_User);
+    plInitialize(PlServiceType_User);
+    romfsInit();
+}
+
+extern "C" void userAppExit(void) {
+    romfsExit();
+    plExit();
+    nifmExit();
+    socketExit();
+}
+
+int main(int argc, char** argv) {
+    ui::Font font;
+    loadSystemFonts(font);
+
+    ls::Core core;
+    std::string error;
+    if (!core.start(&error)) core.log("Startup problem: %s", error.c_str());
+
+    SwitchServices services;
+    ui::App app(core, font, services);
+    app.loadAssets("romfs:/");
+
+    padConfigureInput(1, HidNpadStyleSet_NpadStandard);
+    PadState pad;
+    padInitializeDefault(&pad);
+    hidInitializeTouchScreen();
+
+    Framebuffer fb;
+    framebufferCreate(&fb, nwindowGetDefault(), ui::kScreenW, ui::kScreenH, PIXEL_FORMAT_RGBA_8888, 2);
+    framebufferMakeLinear(&fb);
+
+    ui::RepeatTracker repeat;
+    bool keepAwake = false;
+
+    while (appletMainLoop() && !app.exitRequested()) {
+        padUpdate(&pad);
+        ui::Input in;
+        in.held = mapButtons(padGetButtons(&pad));
+        in.down = mapButtons(padGetButtonsDown(&pad));
+        HidAnalogStickState right = padGetStickPos(&pad, 1);
+        if (right.y > 8000 || right.y < -8000) in.scroll = -float(right.y) / float(JOYSTICK_MAX);
+
+        HidTouchScreenState touch = {};
+        if (hidGetTouchScreenStates(&touch, 1) && touch.count > 0) {
+            in.touching = true;
+            in.touchX = int(touch.touches[0].x);
+            in.touchY = int(touch.touches[0].y);
+        }
+
+        uint64_t now = plat::nowMs();
+        repeat.apply(in, now);
+        app.update(in, now);
+
+        bool busy = app.transferActive();
+        if (busy != keepAwake) {
+            plat::setKeepAwake(busy);
+            keepAwake = busy;
+        }
+
+        u32 stride = 0;
+        uint32_t* pixels = static_cast<uint32_t*>(framebufferBegin(&fb, &stride));
+        ui::Canvas canvas(pixels, ui::kScreenW, ui::kScreenH, int(stride / sizeof(uint32_t)));
+        app.render(canvas);
+        framebufferEnd(&fb);
+    }
+
+    if (keepAwake) plat::setKeepAwake(false);
+    framebufferClose(&fb);
+    core.stop();
+    return 0;
+}

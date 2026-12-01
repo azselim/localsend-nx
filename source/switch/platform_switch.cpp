@@ -1,0 +1,86 @@
+#include "platform.hpp"
+
+#include <atomic>
+#include <switch.h>
+
+#include "util.hpp"
+
+namespace plat {
+
+void randomBytes(void* buf, size_t len) {
+    randomGet(buf, len);
+}
+
+uint64_t nowMs() {
+    return armTicksToNs(armGetSystemTick()) / 1000000ull;
+}
+
+void sleepMs(uint32_t ms) {
+    svcSleepThread(int64_t(ms) * 1000000ll);
+}
+
+bool localIpv4(uint32_t& addr, uint32_t& mask) {
+    u32 ip = 0, netmask = 0, gateway = 0, dns1 = 0, dns2 = 0;
+    if (R_FAILED(nifmGetCurrentIpConfigInfo(&ip, &netmask, &gateway, &dns1, &dns2)) || ip == 0) return false;
+    addr = ip;
+    mask = netmask;
+    return true;
+}
+
+std::string deviceModel() {
+    return "Nintendo Switch";
+}
+
+std::string dataDir() {
+    return "sdmc:/switch/localsend-nx";
+}
+
+std::string defaultSaveDir() {
+    return "sdmc:/LocalSend";
+}
+
+void setKeepAwake(bool awake) {
+    appletSetAutoSleepDisabled(awake);
+}
+
+struct Thread::Impl {
+    ::Thread thread;
+    std::function<void()> fn;
+};
+
+Thread::~Thread() {
+    join();
+}
+
+bool Thread::start(std::function<void()> fn, size_t stackSize) {
+    join();
+    Impl* impl = new Impl();
+    impl->fn = std::move(fn);
+    auto threadEntry = [](void* arg) { static_cast<Impl*>(arg)->fn(); };
+    // The UI renders on core 0, so background threads alternate between cores 1 and 2.
+    static std::atomic<int> nextCore{0};
+    size_t stack = (stackSize + 0xFFF) & ~size_t(0xFFF);
+    int core = 1 + nextCore.fetch_add(1) % 2;
+    if (R_FAILED(threadCreate(&impl->thread, threadEntry, impl, nullptr, stack, 0x2C, core)) &&
+        R_FAILED(threadCreate(&impl->thread, threadEntry, impl, nullptr, stack, 0x2C, -2))) {
+        delete impl;
+        return false;
+    }
+    if (R_FAILED(threadStart(&impl->thread))) {
+        threadClose(&impl->thread);
+        delete impl;
+        return false;
+    }
+    impl_ = impl;
+    return true;
+}
+
+void Thread::join() {
+    if (!impl_) return;
+    threadWaitForExit(&impl_->thread);
+    threadClose(&impl_->thread);
+    delete impl_;
+    impl_ = nullptr;
+}
+
+} // namespace plat
