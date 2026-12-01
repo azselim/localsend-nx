@@ -56,7 +56,8 @@ It's written in C++ against libnx, renders its own UI, and is meant to look and 
   declined up front.
 - **Keeps going in the background** behind the HOME menu (when launched as an application), and keeps the console
   awake during transfers.
-- **Self-update**: send it a newer `localsend-nx.nro` and it offers to replace itself.
+- **Install and update homebrew**: send it any `.nro` and it offers to update the matching app on your SD card
+  (LocalSend NX included) or install it to `/switch/` if you don't have it yet.
 
 **No app on the other side? Use a browser**
 - **Share via link**: shows a QR code. Anyone on your Wi-Fi opens it in a browser and downloads, after you allow them.

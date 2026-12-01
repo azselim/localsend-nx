@@ -54,39 +54,33 @@ bool Image::loadPngMemory(const void* data, size_t size) {
     return true;
 }
 
-bool Image::loadThumbnail(const std::string& path, int tw, int th) {
-    Image full;
-    std::string ext = util::toLower(util::extension(path));
-    if (ext == "png") {
-        if (!full.loadPng(path)) return false;
-    } else {
-        std::string data;
-        if (!util::readFile(path, data)) return false;
-        tjhandle tj = tjInitDecompress();
-        if (!tj) return false;
-        int jw = 0, jh = 0, subsamp = 0, colorspace = 0;
-        auto* buf = reinterpret_cast<const unsigned char*>(data.data());
-        bool ok = tjDecompressHeader3(tj, buf, (unsigned long)data.size(), &jw, &jh, &subsamp, &colorspace) == 0;
-        if (ok) {
-            // Smallest DCT scaling that still covers the thumbnail, which skips most of the decoding work.
-            int count = 0;
-            tjscalingfactor* factors = tjGetScalingFactors(&count);
-            int bestW = jw, bestH = jh;
-            for (int i = 0; i < count; i++) {
-                int sw = TJSCALED(jw, factors[i]), sh = TJSCALED(jh, factors[i]);
-                if (sw >= tw && sh >= th && sw * sh < bestW * bestH) bestW = sw, bestH = sh;
-            }
-            full.w = bestW;
-            full.h = bestH;
-            full.px.assign(size_t(bestW) * bestH, 0);
-            ok = tjDecompress2(tj, buf, (unsigned long)data.size(), reinterpret_cast<unsigned char*>(full.px.data()), bestW,
-                               bestW * 4, bestH, TJPF_RGBA, TJFLAG_FASTDCT | TJFLAG_FASTUPSAMPLE) == 0;
+// Decodes a JPEG at the smallest DCT scale that still covers tw x th, which skips most of the decoding work.
+static bool decodeJpeg(const std::string& data, int tw, int th, Image& full) {
+    tjhandle tj = tjInitDecompress();
+    if (!tj) return false;
+    int jw = 0, jh = 0, subsamp = 0, colorspace = 0;
+    auto* buf = reinterpret_cast<const unsigned char*>(data.data());
+    bool ok = tjDecompressHeader3(tj, buf, (unsigned long)data.size(), &jw, &jh, &subsamp, &colorspace) == 0;
+    if (ok) {
+        int count = 0;
+        tjscalingfactor* factors = tjGetScalingFactors(&count);
+        int bestW = jw, bestH = jh;
+        for (int i = 0; i < count; i++) {
+            int sw = TJSCALED(jw, factors[i]), sh = TJSCALED(jh, factors[i]);
+            if (sw >= tw && sh >= th && sw * sh < bestW * bestH) bestW = sw, bestH = sh;
         }
-        tjDestroy(tj);
-        if (!ok) return false;
+        full.w = bestW;
+        full.h = bestH;
+        full.px.assign(size_t(bestW) * bestH, 0);
+        ok = tjDecompress2(tj, buf, (unsigned long)data.size(), reinterpret_cast<unsigned char*>(full.px.data()), bestW,
+                           bestW * 4, bestH, TJPF_RGBA, TJFLAG_FASTDCT | TJFLAG_FASTUPSAMPLE) == 0;
     }
-    if (full.empty()) return false;
-    // Center crop to the thumbnail's aspect ratio.
+    tjDestroy(tj);
+    return ok;
+}
+
+// Center crops to the thumbnail's aspect ratio, then scales to exactly tw x th.
+static Image cropScaled(const Image& full, int tw, int th) {
     int cw = full.w, ch = full.h;
     if (int64_t(full.w) * th > int64_t(full.h) * tw) cw = int(int64_t(full.h) * tw / th);
     else ch = int(int64_t(full.w) * th / tw);
@@ -98,7 +92,27 @@ bool Image::loadThumbnail(const std::string& path, int tw, int th) {
     for (int y = 0; y < crop.h; y++) {
         memcpy(&crop.px[size_t(y) * crop.w], &full.px[size_t(y + oy) * full.w + ox], size_t(crop.w) * 4);
     }
-    *this = crop.scaled(tw, th);
+    return crop.scaled(tw, th);
+}
+
+bool Image::loadThumbnail(const std::string& path, int tw, int th) {
+    Image full;
+    std::string ext = util::toLower(util::extension(path));
+    if (ext == "png") {
+        if (!full.loadPng(path)) return false;
+    } else {
+        std::string data;
+        if (!util::readFile(path, data) || !decodeJpeg(data, tw, th, full)) return false;
+    }
+    if (full.empty()) return false;
+    *this = cropScaled(full, tw, th);
+    return !empty();
+}
+
+bool Image::loadJpegMemory(const std::string& data, int tw, int th) {
+    Image full;
+    if (!decodeJpeg(data, tw, th, full) || full.empty()) return false;
+    *this = cropScaled(full, tw, th);
     return !empty();
 }
 

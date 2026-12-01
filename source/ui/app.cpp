@@ -102,7 +102,7 @@ bool App::transferActive() const {
 void App::refreshSnapshots() {
     devices_ = core_.devices();
     incoming_ = core_.incoming();
-    checkForUpdate();
+    checkReceivedApps();
     ls::OutgoingState previous = outgoing_.state;
     outgoing_ = core_.outgoing();
     // A successful send consumes the selection; failures keep it so the user can retry.
@@ -125,7 +125,7 @@ void App::refreshSnapshots() {
 }
 
 App::Ctx App::context() const {
-    if (!updatePath_.empty()) return Ctx::UpdatePrompt;
+    if (!nroOffers_.empty()) return Ctx::UpdatePrompt;
     switch (incoming_.state) {
         case ls::IncomingState::Pending: return Ctx::IncomingRequest;
         case ls::IncomingState::Receiving:
@@ -569,38 +569,81 @@ void App::browserBack() {
     }
 }
 
-void App::checkForUpdate() {
+void App::checkReceivedApps() {
     if (incoming_.state != ls::IncomingState::Finished || incoming_.revision == updateCheckedRevision_) return;
     updateCheckedRevision_ = incoming_.revision;
+    std::vector<nro::Installed> installed;
+    bool scanned = false;
+    std::string appsDir = plat::homebrewDir();
     for (const auto& f : incoming_.files) {
         if (f.state != ls::FileState::Done || util::toLower(util::extension(f.path)) != "nro") continue;
-        nro::Info info;
-        if (!nro::readInfo(f.path, info) || info.title != kAppTitle) continue;
-        updatePath_ = f.path;
-        updateVersion_ = info.version;
-        updateSender_ = incoming_.sender.alias;
-        updateButton_ = 1;
-        return;
+        NroOffer offer;
+        if (!nro::readInfo(f.path, offer.info, true)) continue;
+        offer.path = f.path;
+        offer.sender = incoming_.sender.alias;
+        if (offer.info.title == kAppTitle) {
+            offer.kind = NroOffer::Kind::Self;
+        } else {
+            if (!scanned) installed = nro::findInstalled(appsDir, plat::homebrewMenuPath()), scanned = true;
+            for (const auto& app : installed) {
+                if (app.path == f.path || !nro::sameApp(app.info, offer.info)) continue;
+                offer.kind = NroOffer::Kind::Update;
+                offer.target = app.path;
+                offer.installedVersion = app.info.version;
+                break;
+            }
+            if (offer.target.empty()) {
+                // Already saved where the Homebrew Menu finds it.
+                std::string dir = util::parentPath(f.path);
+                if (dir == appsDir || util::parentPath(dir) == appsDir) continue;
+                offer.target = nro::installPath(appsDir, offer.info);
+            }
+            if (!offer.info.icon.empty()) offer.icon.loadJpegMemory(offer.info.icon, 96, 96);
+        }
+        offer.info.icon.clear();
+        nroOffers_.push_back(std::move(offer));
     }
+    updateButton_ = 1;
 }
 
-void App::installUpdate() {
+void App::skipNroOffer() {
+    if (!nroOffers_.empty()) nroOffers_.pop_front();
+    updateButton_ = 1;
+}
+
+void App::acceptNroOffer() {
+    if (nroOffers_.empty()) return;
+    NroOffer offer = std::move(nroOffers_.front());
+    skipNroOffer();
     std::string error;
-    std::string version = updateVersion_;
-    if (!services_.installUpdate(updatePath_, error)) {
-        core_.log("Update failed: %s", error.c_str());
-        toast(tr("Update failed: ") + error);
-        updatePath_.clear();
+    const char* title = offer.info.title.c_str();
+    const char* version = offer.info.version.c_str();
+    if (offer.kind == NroOffer::Kind::Self) {
+        if (!services_.installUpdate(offer.path, error)) {
+            core_.log("Update failed: %s", error.c_str());
+            toast(tr("Update failed: ") + error);
+            return;
+        }
+        core_.log("Installed LocalSend NX %s", version);
+        nroOffers_.clear();
+        core_.closeIncoming();
+        if (services_.relaunch()) {
+            exit_ = true;
+        } else {
+            toast(util::format(tr("Updated to %s. Restart LocalSend NX to use it."), version));
+        }
         return;
     }
-    core_.log("Installed LocalSend NX %s", version.c_str());
-    updatePath_.clear();
-    core_.closeIncoming();
-    if (services_.relaunch()) {
-        exit_ = true;
-    } else {
-        toast(util::format(tr("Updated to %s. Restart LocalSend NX to use it."), version.c_str()));
+    bool install = offer.kind == NroOffer::Kind::Install;
+    if (!nro::moveInto(offer.path, offer.target, error)) {
+        core_.log("%s %s failed: %s", install ? "Installing" : "Updating", title, error.c_str());
+        toast((install ? tr("Install failed: ") : tr("Update failed: ")) + error);
+        return;
     }
+    core_.log("%s %s %s at %s", install ? "Installed" : "Updated", title, version, offer.target.c_str());
+    core_.moveHistoryPath(offer.path, offer.target);
+    if (install) toast(util::format(tr("Installed %s. Open it from the Homebrew Menu."), title));
+    else toast(util::format(tr("Updated %s."), title));
 }
 
 void App::dismissTransfer() {
@@ -618,11 +661,12 @@ std::vector<App::Hint> App::hints() {
     std::vector<Hint> h;
     switch (context()) {
         case Ctx::UpdatePrompt:
-            h.push_back({'A', updateButton_ == 1 ? tr("Update") : tr("Not now"), [this] {
-                             if (updateButton_ == 1) installUpdate();
-                             else updatePath_.clear();
+            h.push_back({'A', updateButton_ == 0 ? tr("Not now") : nroOffers_.front().kind == NroOffer::Kind::Install ? tr("Install") : tr("Update"),
+                         [this] {
+                             if (updateButton_ == 1) acceptNroOffer();
+                             else skipNroOffer();
                          }});
-            h.push_back({'B', tr("Not now"), [this] { updatePath_.clear(); }});
+            h.push_back({'B', tr("Not now"), [this] { skipNroOffer(); }});
             break;
         case Ctx::IncomingRequest:
             h.push_back({'A', requestButton_ == 1 ? tr("Accept") : tr("Decline"), [this] { core_.decideIncoming(requestButton_ == 1); }});

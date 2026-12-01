@@ -323,6 +323,15 @@ void Core::removeHistory(size_t index) {
     saveHistory();
 }
 
+void Core::moveHistoryPath(const std::string& from, const std::string& to) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    bool changed = false;
+    for (auto& e : history_) {
+        if (e.path == from) e.path = to, changed = true;
+    }
+    if (changed) saveHistory();
+}
+
 void Core::clearHistory() {
     std::lock_guard<std::mutex> lock(mutex_);
     history_.clear();

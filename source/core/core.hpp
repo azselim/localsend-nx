@@ -169,6 +169,8 @@ public:
     std::vector<HistoryEntry> history() const;
     void removeHistory(size_t index);
     void clearHistory();
+    // Points history entries at a received file's new location after it was moved.
+    void moveHistoryPath(const std::string& from, const std::string& to);
 
     bool startSend(const Device& target, const std::vector<SendItem>& items, std::string* error);
     Outgoing outgoing() const;

@@ -52,6 +52,14 @@ std::string dataDir() {
     return "sdmc:/switch/localsend-nx";
 }
 
+std::string homebrewDir() {
+    return "sdmc:/switch";
+}
+
+std::string homebrewMenuPath() {
+    return "sdmc:/hbmenu.nro";
+}
+
 std::string defaultSaveDir() {
     return "sdmc:/LocalSend";
 }

@@ -2,6 +2,7 @@
 //
 //   LSNX_DATA=/tmp/ui LSNX_BROWSE=/tmp/files build-host/localsend-ui <output-dir>
 
+#include <algorithm>
 #include <arpa/inet.h>
 #include <atomic>
 #include <csignal>
@@ -18,6 +19,7 @@
 #include "core.hpp"
 #include "http.hpp"
 #include "json.hpp"
+#include "nro.hpp"
 #include "util.hpp"
 
 namespace {
@@ -373,43 +375,75 @@ int main(int argc, char** argv) {
     frame(app);
     press(app, ui::BtnA);
 
-    // Receiving a LocalSend NX build offers to update.
+    // Receiving a .nro offers to update LocalSend NX, install a new app, or update an installed one.
     std::string nroData;
     if (util::readFile("localsend-nx.nro", nroData)) {
         ls::Settings qs = core.settings();
         qs.quickSave = ls::QuickSave::On;
         core.applySettings(qs);
-        json::Value payload = json::Value::object();
-        payload.set("info", senderInfo());
-        json::Value files = json::Value::object();
-        json::Value f = json::Value::object();
-        f.set("id", "nro");
-        f.set("fileName", "localsend-nx.nro");
-        f.set("size", (unsigned long long)nroData.size());
-        f.set("fileType", "application/octet-stream");
-        files.set("nro", f);
-        payload.set("files", files);
-        http::ClientRequest req;
-        req.host = "127.0.0.1";
-        req.port = 53340;
-        req.target = ls::kApiPrepareUpload;
-        req.body = payload.dump();
-        req.contentType = "application/json";
-        json::Value v;
-        if (json::parse(http::send(req).body, v)) {
-            http::ClientRequest up;
-            up.host = "127.0.0.1";
-            up.port = 53340;
-            up.target = std::string(ls::kApiUpload) +
-                        http::buildQuery({{"sessionId", v["sessionId"].asString()}, {"fileId", "nro"}, {"token", v["files"]["nro"].asString()}});
-            up.body = nroData;
-            http::send(up);
-        }
-        plat::sleepMs(200);
-        frame(app);
+        auto sendNro = [&](const std::string& name, const std::string& data) {
+            json::Value payload = json::Value::object();
+            payload.set("info", senderInfo());
+            json::Value files = json::Value::object();
+            json::Value f = json::Value::object();
+            f.set("id", "nro");
+            f.set("fileName", name);
+            f.set("size", (unsigned long long)data.size());
+            f.set("fileType", "application/octet-stream");
+            files.set("nro", f);
+            payload.set("files", files);
+            http::ClientRequest req;
+            req.host = "127.0.0.1";
+            req.port = 53340;
+            req.target = ls::kApiPrepareUpload;
+            req.body = payload.dump();
+            req.contentType = "application/json";
+            json::Value v;
+            if (json::parse(http::send(req).body, v)) {
+                http::ClientRequest up;
+                up.host = "127.0.0.1";
+                up.port = 53340;
+                up.target = std::string(ls::kApiUpload) +
+                            http::buildQuery({{"sessionId", v["sessionId"].asString()}, {"fileId", "nro"}, {"token", v["files"]["nro"].asString()}});
+                up.body = data;
+                http::send(up);
+            }
+            plat::sleepMs(200);
+            frame(app);
+        };
+        // Rewrites the NACP title, author and version of the LocalSend NX build.
+        auto withNacp = [&](const std::string& title, const std::string& author, const std::string& version) {
+            std::string d = nroData;
+            auto le32 = [&](size_t o) { return uint32_t(uint8_t(d[o])) | uint32_t(uint8_t(d[o + 1])) << 8 | uint32_t(uint8_t(d[o + 2])) << 16 | uint32_t(uint8_t(d[o + 3])) << 24; };
+            size_t nacp = le32(0x18) + le32(le32(0x18) + 0x18);
+            auto put = [&](size_t o, size_t len, const std::string& v) {
+                std::fill(d.begin() + long(o), d.begin() + long(o + len), '\0');
+                std::copy(v.begin(), v.end(), d.begin() + long(o));
+            };
+            put(nacp, 0x200, title);
+            put(nacp + 0x200, 0x100, author);
+            put(nacp + 0x3060, 0x10, version);
+            return d;
+        };
+
+        sendNro("localsend-nx.nro", nroData);
         savePng(outDir + "/10-update.png");
         press(app, ui::BtnB);
         press(app, ui::BtnA);
+
+        std::string installed = util::joinPath(util::joinPath(plat::homebrewDir(), "Sample App"), "Sample App.nro");
+        sendNro("sample.nro", withNacp("Sample App", "someone", "1.0.0"));
+        savePng(outDir + "/10b-install-app.png");
+        press(app, ui::BtnA);
+        press(app, ui::BtnA);
+        nro::Info info;
+        printf("installed app: %s\n", nro::readInfo(installed, info) && info.version == "1.0.0" ? "ok" : "MISSING");
+
+        sendNro("sample.nro", withNacp("Sample App", "someone", "1.2.0"));
+        savePng(outDir + "/10c-update-app.png");
+        press(app, ui::BtnA);
+        press(app, ui::BtnA);
+        printf("updated app: %s\n", nro::readInfo(installed, info) && info.version == "1.2.0" ? "ok" : "MISSING");
         qs.quickSave = ls::QuickSave::Off;
         core.applySettings(qs);
     }

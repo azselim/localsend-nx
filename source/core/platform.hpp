@@ -19,6 +19,9 @@ std::string deviceModel();
 std::string systemLanguage();
 std::string dataDir();
 std::string defaultSaveDir();
+// Where the Homebrew Menu looks for apps, and the menu's own .nro (empty where there is none).
+std::string homebrewDir();
+std::string homebrewMenuPath();
 
 // Keeps the console awake while transfers run.
 void setKeepAwake(bool awake);

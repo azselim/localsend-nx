@@ -38,6 +38,7 @@ struct Image {
     bool loadPngMemory(const void* data, size_t size);
     // Loads a JPEG or PNG scaled and center-cropped to exactly w x h. JPEGs are decoded at a reduced scale.
     bool loadThumbnail(const std::string& path, int w, int h);
+    bool loadJpegMemory(const std::string& data, int w, int h);
     Image scaled(int nw, int nh) const;
     bool empty() const { return w == 0 || h == 0; }
 };

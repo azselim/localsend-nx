@@ -12,6 +12,7 @@
 #include "gfx.hpp"
 #include "i18n.hpp"
 #include "input.hpp"
+#include "nro.hpp"
 #include "thumbs.hpp"
 #include "widgets.hpp"
 
@@ -152,8 +153,9 @@ private:
     bool isSelected(const std::string& path) const;
     void removeSelection(size_t index);
     void dismissTransfer();
-    void checkForUpdate();
-    void installUpdate();
+    void checkReceivedApps();
+    void acceptNroOffer();
+    void skipNroOffer();
 
     // Rendering
     void renderRail(Canvas& c);
@@ -235,9 +237,17 @@ private:
 
     // Offer to update when a received transfer contains a LocalSend NX .nro
     uint64_t updateCheckedRevision_ = 0;
-    std::string updatePath_;
-    std::string updateVersion_;
-    std::string updateSender_;
+    // A received .nro that can update LocalSend NX itself, update an installed app, or be installed.
+    struct NroOffer {
+        enum class Kind { Self, Update, Install } kind = Kind::Install;
+        std::string path;
+        std::string target;
+        nro::Info info;
+        std::string installedVersion;
+        std::string sender;
+        Image icon;
+    };
+    std::deque<NroOffer> nroOffers_;
     int updateButton_ = 1;
 
     // Progress pages

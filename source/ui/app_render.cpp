@@ -459,27 +459,47 @@ void App::renderIncomingRequest(Canvas& c) {
 }
 
 void App::renderUpdatePrompt(Canvas& c) {
+    const NroOffer& offer = nroOffers_.front();
+    bool install = offer.kind == NroOffer::Kind::Install;
     renderScrim(c);
-    int w = 620, h = 376, x = (kScreenW - w) / 2, y = (kContentH - h) / 2 + 8;
+    int w = 640, h = 404, x = (kScreenW - w) / 2, y = (kContentH - h) / 2 + 8;
     c.fillRoundRect(x, y, w, h, 28, theme::surface);
     int cx = x + w / 2;
-    renderLogo(c, cx, y + 76, 96);
-    font_.drawCentered(c, cx, y + 140, tr("Update LocalSend NX?"), 30, theme::text, true);
-    std::string version = updateVersion_.empty() ? tr("an unknown version") : util::format(tr("version %s"), updateVersion_.c_str());
-    std::string what = util::format(tr("%s sent %s."), updateSender_.c_str(), version.c_str());
+    if (offer.kind == NroOffer::Kind::Self || offer.icon.empty()) renderLogo(c, cx, y + 76, 96);
+    else c.drawImage(offer.icon, cx - offer.icon.w / 2, y + 76 - offer.icon.h / 2);
+
+    const char* title = offer.info.title.c_str();
+    std::string heading = util::format(install ? tr("Install %s?") : tr("Update %s?"), title);
+    font_.drawCentered(c, cx, y + 140, heading, 30, theme::text, true, w - 60);
+    std::string version = offer.info.version.empty() ? tr("an unknown version") : util::format(tr("version %s"), offer.info.version.c_str());
+    std::string what = util::format(tr("%s sent %s."), offer.sender.c_str(), version.c_str());
     font_.drawCentered(c, cx, y + 190, what, 21, theme::text, false, w - 60);
-    std::string now = util::format(tr("You're running version %s."), APP_VERSION_STRING);
+
+    std::string now;
+    if (offer.kind == NroOffer::Kind::Self) {
+        now = util::format(tr("You're running version %s."), APP_VERSION_STRING);
+    } else if (install) {
+        now = tr("It isn't installed yet.");
+    } else {
+        int cmp = nro::compareVersions(offer.info.version, offer.installedVersion);
+        if (cmp == 0) now = tr("You already have this version.");
+        else if (offer.installedVersion.empty()) now = tr("You have an unknown version installed.");
+        else if (cmp < 0) now = util::format(tr("You have version %s installed. This one is older."), offer.installedVersion.c_str());
+        else now = util::format(tr("You have version %s installed."), offer.installedVersion.c_str());
+    }
     font_.drawCentered(c, cx, y + 222, now, 19, theme::textDim, false, w - 60);
+    if (!offer.target.empty()) font_.drawCentered(c, cx, y + 252, offer.target, 17, theme::textDim, false, w - 60);
 
     int bw = 220, bh = 58, by = y + h - bh - 28;
     int laterX = cx - bw - 12, updateX = cx + 12;
     c.fillRoundRect(laterX, by, bw, bh, 29, theme::surfaceHigh);
     font_.drawCentered(c, laterX + bw / 2, by + bh / 2 - font_.lineHeight(22) / 2, tr("Not now"), 22, theme::text);
     c.fillRoundRect(updateX, by, bw, bh, 29, theme::primary);
-    font_.drawCentered(c, updateX + bw / 2, by + bh / 2 - font_.lineHeight(22) / 2, tr("Update"), 22, theme::onPrimary, true);
+    font_.drawCentered(c, updateX + bw / 2, by + bh / 2 - font_.lineHeight(22) / 2, install ? tr("Install") : tr("Update"), 22,
+                       theme::onPrimary, true);
     drawFocusRing(c, updateButton_ == 0 ? laterX : updateX, by, bw, bh, 29);
-    hit(Rect{laterX, by, bw, bh}, [this] { updatePath_.clear(); });
-    hit(Rect{updateX, by, bw, bh}, [this] { installUpdate(); });
+    hit(Rect{laterX, by, bw, bh}, [this] { skipNroOffer(); });
+    hit(Rect{updateX, by, bw, bh}, [this] { acceptNroOffer(); });
 }
 
 void App::renderProgress(Canvas& c, bool receiving) {

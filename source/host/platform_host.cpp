@@ -62,6 +62,15 @@ std::string dataDir() {
     return dir ? dir : "host-data";
 }
 
+std::string homebrewDir() {
+    if (const char* dir = getenv("LSNX_HOMEBREW")) return dir;
+    return util::joinPath(dataDir(), "switch");
+}
+
+std::string homebrewMenuPath() {
+    return "";
+}
+
 std::string defaultSaveDir() {
     return util::joinPath(dataDir(), "received");
 }

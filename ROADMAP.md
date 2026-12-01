@@ -18,6 +18,8 @@
   and the console stays awake during transfers.
 - Image previews in the file browser, the selection editor and History.
 - Translations: Spanish, French, German and Japanese, following the console language.
+- Received `.nro` files offer to update the matching installed homebrew (by NACP title and author) or install it to
+  `/switch/<title>/`.
 
 ## Match the official app's layout
 
