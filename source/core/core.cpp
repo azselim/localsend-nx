@@ -4,6 +4,7 @@
 #include <cstdarg>
 #include <cstdio>
 
+#include "json.hpp"
 #include "tls.hpp"
 #include "util.hpp"
 
@@ -50,6 +51,7 @@ bool Core::start(std::string* error) {
         settings_ = s;
         updateLogFile();
     }
+    loadHistory();
 
     std::string tlsError;
     if (!tls::initIdentity(dataDir_, &tlsError)) {
@@ -80,6 +82,10 @@ void Core::stop() {
     registerThread_.join();
     scanThread_.join();
     sendThread_.join();
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        flushHistory();
+    }
     started_ = false;
 }
 
@@ -250,6 +256,74 @@ void Core::refreshDevices(bool clear) {
     }
     scheduleAnnouncements();
     probeFavorites();
+}
+
+static constexpr size_t kMaxHistory = 500;
+
+void Core::loadHistory() {
+    std::string text;
+    json::Value v;
+    if (!util::readFile(util::joinPath(dataDir_, "history.json"), text) || !json::parse(text, v)) return;
+    std::lock_guard<std::mutex> lock(mutex_);
+    history_.clear();
+    for (const auto& item : v.elements()) {
+        HistoryEntry e;
+        e.fileName = item["fileName"].asString("");
+        e.path = item["path"].asString("");
+        e.text = item["text"].asString("");
+        e.sender = item["sender"].asString("");
+        e.size = uint64_t(std::max<int64_t>(0, item["size"].asInt(0)));
+        e.time = item["time"].asInt(0);
+        e.message = item["message"].asBool(false);
+        history_.push_back(e);
+        if (history_.size() >= kMaxHistory) break;
+    }
+}
+
+void Core::saveHistory() {
+    json::Value v = json::Value::array();
+    for (const auto& e : history_) {
+        json::Value item = json::Value::object();
+        item.set("fileName", e.fileName);
+        if (!e.path.empty()) item.set("path", e.path);
+        if (!e.text.empty()) item.set("text", e.text);
+        item.set("sender", e.sender);
+        item.set("size", (unsigned long long)e.size);
+        item.set("time", (long long)e.time);
+        if (e.message) item.set("message", true);
+        v.push(item);
+    }
+    util::writeFileAtomic(util::joinPath(dataDir_, "history.json"), v.dump());
+}
+
+void Core::addHistory(const HistoryEntry& e) {
+    history_.insert(history_.begin(), e);
+    if (history_.size() > kMaxHistory) history_.resize(kMaxHistory);
+    historyDirty_ = true;
+}
+
+void Core::flushHistory() {
+    if (!historyDirty_) return;
+    historyDirty_ = false;
+    saveHistory();
+}
+
+std::vector<HistoryEntry> Core::history() const {
+    std::lock_guard<std::mutex> lock(mutex_);
+    return history_;
+}
+
+void Core::removeHistory(size_t index) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    if (index >= history_.size()) return;
+    history_.erase(history_.begin() + long(index));
+    saveHistory();
+}
+
+void Core::clearHistory() {
+    std::lock_guard<std::mutex> lock(mutex_);
+    history_.clear();
+    saveHistory();
 }
 
 std::vector<std::string> Core::logLines() const {

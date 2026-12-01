@@ -46,6 +46,7 @@ void App::render(Canvas& c) {
         case Ctx::Message: renderMessage(c); break;
         case Ctx::Browser: renderBrowser(c); break;
         case Ctx::Album: renderAlbum(c); break;
+        case Ctx::History: renderHistory(c); break;
         case Ctx::Editor: renderEditor(c); break;
         case Ctx::UpdatePrompt:
             if (incoming_.state != ls::IncomingState::Idle) renderProgress(c, true);
@@ -101,6 +102,13 @@ void App::renderReceiveTab(Canvas& c) {
         logoAngle_ = std::fmod(logoAngle_ + 2.0f * kPi * float(now_ - logoTickMs_) / 15000.0f, 2.0f * kPi);
     }
     logoTickMs_ = now_;
+
+    int hw = font_.measure("History", 18) + 58, hx = kContentX + kContentW - kMargin - hw, hy = 24;
+    c.fillRoundRect(hx, hy, hw, 38, 19, theme::surface);
+    drawIcon(c, Icon::History, float(hx + 22), float(hy + 19), 22, theme::primary);
+    font_.draw(c, hx + 40, hy + 19 - font_.lineHeight(18) / 2, "History", 18, theme::text);
+    hit(Rect{hx, hy, hw, 38}, [this] { openHistory(); });
+
     renderLogo(c, cx, 220, 220);
     if (busy) drawSpinner(c, float(cx), 220, 128, 5, now_, theme::primary);
 

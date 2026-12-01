@@ -132,6 +132,7 @@ App::Ctx App::context() const {
     if (!messages_.empty()) return Ctx::Message;
     if (browserOpen_) return Ctx::Browser;
     if (albumOpen_) return Ctx::Album;
+    if (historyOpen_) return Ctx::History;
     if (editorOpen_) return Ctx::Editor;
     return Ctx::Tabs;
 }
@@ -548,6 +549,7 @@ std::vector<App::Hint> App::hints() {
             break;
         }
         case Ctx::Album: albumHints(h); break;
+        case Ctx::History: historyHints(h); break;
         case Ctx::Editor:
             if (!selection_.empty()) {
                 h.push_back({'A', "Remove", [this] { removeSelection(size_t(editorList_.focus)); }});
@@ -561,6 +563,7 @@ std::vector<App::Hint> App::hints() {
         case Ctx::Tabs:
             if (tab_ == Tab::Receive) {
                 h.push_back({'Y', std::string("Quick Save: ") + quickSaveLabel(settings_.quickSave), [this] { toggleQuickSave(); }});
+                h.push_back({'X', "History", [this] { openHistory(); }});
             } else if (railFocus_) {
                 h.push_back({'A', "Open", [this] { railFocus_ = false; }});
             } else if (tab_ == Tab::Send) {
@@ -624,6 +627,11 @@ void App::navigate(const Input& in) {
             if (in.down & (BtnL | BtnZL)) albumMove(0, -3);
             if (in.down & (BtnR | BtnZR)) albumMove(0, 3);
             if (in.scroll != 0) albumScroll_.scroll = std::max(0, std::min(albumScroll_.maxScroll(), albumScroll_.scroll + int(in.scroll * 16)));
+            break;
+        case Ctx::History:
+            if (dy) historyList_.move(dy);
+            if (in.down & (BtnL | BtnZL)) historyList_.move(-6);
+            if (in.down & (BtnR | BtnZR)) historyList_.move(6);
             break;
         case Ctx::Editor:
             if (dy) editorList_.move(dy);

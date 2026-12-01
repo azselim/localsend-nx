@@ -54,7 +54,7 @@ public:
     void setNow(uint64_t nowMs) { now_ = nowMs; }
 
 private:
-    enum class Ctx { Tabs, IncomingRequest, ReceiveProgress, SendProgress, Message, Browser, Album, Editor, UpdatePrompt };
+    enum class Ctx { Tabs, IncomingRequest, ReceiveProgress, SendProgress, Message, Browser, Album, History, Editor, UpdatePrompt };
 
     struct Hint {
         char button;
@@ -243,6 +243,17 @@ private:
     int albumFocus_ = 0;
     ListView albumScroll_;  // scroll position in pixels
     std::unique_ptr<ThumbnailCache> thumbs_;
+
+    // History of received files and messages
+    void openHistory();
+    void historyActivate();
+    void historyHints(std::vector<Hint>& h);
+    void renderHistory(Canvas& c);
+    bool historyOpen_ = false;
+    std::vector<ls::HistoryEntry> history_;
+    std::vector<bool> historyExists_;
+    ListView historyList_;
+    uint64_t clearHistoryUntil_ = 0;
 
     // Selection editor
     bool editorOpen_ = false;

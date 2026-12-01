@@ -222,6 +222,15 @@ void Core::handlePrepareUpload(net::Stream& s, http::BodyReader& body, const htt
         if (files.size() == 1 && util::startsWith(first.fileType, "text/") && first.hasPreview &&
             first.preview.size() <= kMaxMessagePreview) {
             messages_.push_back({sender.alias, first.preview});
+            HistoryEntry h;
+            h.fileName = first.fileName;
+            h.text = first.preview;
+            h.sender = sender.alias;
+            h.size = first.preview.size();
+            h.time = int64_t(time(nullptr));
+            h.message = true;
+            addHistory(h);
+            flushHistory();
             http::writeResponse(s, 204, "", nullptr, keepAlive);
             return;
         }
@@ -320,6 +329,7 @@ void Core::updateIncomingFinished() {
         incoming_.state = IncomingState::Failed;
         incoming_.message = util::format("%zu of %zu files failed.", failed, incoming_.files.size());
     }
+    flushHistory();
 }
 
 void Core::handleUpload(net::Stream& s, http::BodyReader& body, const http::Request& req, const std::string& ip, bool& keepAlive) {
@@ -432,6 +442,15 @@ void Core::handleUpload(net::Stream& s, http::BodyReader& body, const http::Requ
                 f.transferred = received;
                 f.state = error.empty() ? FileState::Done : FileState::Failed;
                 f.error = error;
+                if (error.empty()) {
+                    HistoryEntry h;
+                    h.fileName = util::baseName(f.path);
+                    h.path = f.path;
+                    h.sender = incoming_.sender.alias;
+                    h.size = received;
+                    h.time = int64_t(time(nullptr));
+                    addHistory(h);
+                }
             }
             updateIncomingFinished();
         }
@@ -453,6 +472,7 @@ void Core::handleCancel(const http::Request& req) {
         incoming_.message = "The sender canceled the transfer.";
         incoming_.finishedMs = plat::nowMs();
     }
+    flushHistory();
 }
 
 Incoming Core::incoming() const {
@@ -474,6 +494,7 @@ void Core::cancelIncoming() {
         incoming_.message = "You canceled the transfer.";
         incoming_.finishedMs = plat::nowMs();
     }
+    flushHistory();
 }
 
 void Core::closeIncoming() {

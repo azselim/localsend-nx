@@ -198,6 +198,12 @@ void drawIcon(Canvas& c, Icon icon, float cx, float cy, float s, Color col, floa
             }
             break;
         }
+        case Icon::History: {
+            c.strokeCircle(cx, cy, s * 0.36f, t, col);
+            c.line(cx, cy, cx, cy - s * 0.22f, t, col);
+            c.line(cx, cy, cx + s * 0.15f, cy + s * 0.1f, t, col);
+            break;
+        }
         case Icon::Up: {
             c.line(cx, cy + s * 0.3f, cx, cy - s * 0.28f, t, col);
             c.line(cx - s * 0.22f, cy - s * 0.06f, cx, cy - s * 0.3f, t, col);

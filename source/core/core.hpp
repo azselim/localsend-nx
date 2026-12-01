@@ -93,6 +93,17 @@ struct ReceivedMessage {
     std::string text;
 };
 
+// A received file or text message, newest first in Core::history().
+struct HistoryEntry {
+    std::string fileName;
+    std::string path;  // empty for messages
+    std::string text;  // message content
+    std::string sender;
+    uint64_t size = 0;
+    int64_t time = 0;  // unix seconds
+    bool message = false;
+};
+
 struct NetworkStatus {
     std::string ip;
     bool serverRunning = false;
@@ -130,6 +141,10 @@ public:
     void closeIncoming();
     bool popMessage(ReceivedMessage& out);
 
+    std::vector<HistoryEntry> history() const;
+    void removeHistory(size_t index);
+    void clearHistory();
+
     bool startSend(const Device& target, const std::vector<SendItem>& items, std::string* error);
     Outgoing outgoing() const;
     void submitPin(const std::string& pin);
@@ -151,6 +166,14 @@ private:
 
     void addDevice(const DeviceInfo& info, const std::string& ip);
     std::string settingsPath() const;
+    // History; callers of addHistory and saveHistory hold mutex_.
+    void loadHistory();
+    void addHistory(const HistoryEntry& e);
+    void saveHistory();
+    // Written when a transfer ends rather than once per file.
+    void flushHistory();
+    bool historyDirty_ = false;
+    std::vector<HistoryEntry> history_;
 
     // Receiving
     bool startServer(std::string* error);

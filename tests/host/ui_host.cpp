@@ -346,6 +346,12 @@ int main(int argc, char** argv) {
         core.applySettings(qs);
     }
 
+    app.setTab(ui::App::Tab::Receive);
+    press(app, ui::BtnX);
+    press(app, ui::BtnDown);
+    savePng(outDir + "/11-history.png");
+    press(app, ui::BtnB);
+
     // Sending to a device that never answers shows the waiting state.
     int listener = socket(AF_INET, SOCK_STREAM, 0);
     int one = 1;
