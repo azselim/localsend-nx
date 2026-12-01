@@ -52,6 +52,11 @@ std::string deviceModel() {
     return "macOS";
 }
 
+std::string systemLanguage() {
+    if (const char* forced = getenv("LSNX_LANG")) return forced;
+    return "en";
+}
+
 std::string dataDir() {
     const char* dir = getenv("LSNX_DATA");
     return dir ? dir : "host-data";

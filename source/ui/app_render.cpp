@@ -70,14 +70,14 @@ void App::renderScrim(Canvas& c) {
 void App::renderRail(Canvas& c) {
     c.fillRect(0, 0, kRailW, kContentH, theme::rail);
     font_.drawCentered(c, kRailW / 2, 26, "LocalSend NX", 30, theme::text, true);
-    font_.drawCentered(c, kRailW / 2, 68, "Unofficial", 16, theme::textFaint);
+    font_.drawCentered(c, kRailW / 2, 68, tr("Unofficial"), 16, theme::textFaint);
 
     struct Item {
         const char* label;
         Icon icon;
         Tab tab;
     };
-    const Item items[] = {{"Receive", Icon::Receive, Tab::Receive}, {"Send", Icon::Send, Tab::Send}, {"Settings", Icon::Settings, Tab::Settings}};
+    const Item items[] = {{tr("Receive"), Icon::Receive, Tab::Receive}, {tr("Send"), Icon::Send, Tab::Send}, {tr("Settings"), Icon::Settings, Tab::Settings}};
     for (int i = 0; i < 3; i++) {
         int y = 124 + i * 68;
         bool selected = tab_ == items[i].tab;
@@ -94,7 +94,7 @@ void App::renderRail(Canvas& c) {
     }
 
     font_.draw(c, 28, kContentH - 78, self_.alias, 19, theme::textDim, true, kRailW - 48);
-    std::string where = network_.ip.empty() ? "Offline" : network_.ip + ":" + std::to_string(settings_.port);
+    std::string where = network_.ip.empty() ? tr("Offline") : network_.ip + ":" + std::to_string(settings_.port);
     font_.draw(c, 28, kContentH - 50, where, 17, theme::textFaint, false, kRailW - 48);
 }
 
@@ -107,34 +107,34 @@ void App::renderReceiveTab(Canvas& c) {
     }
     logoTickMs_ = now_;
 
-    int hw = font_.measure("History", 18) + 58, hx = kContentX + kContentW - kMargin - hw, hy = 24;
+    int hw = font_.measure(tr("History"), 18) + 58, hx = kContentX + kContentW - kMargin - hw, hy = 24;
     c.fillRoundRect(hx, hy, hw, 38, 19, theme::surface);
     drawIcon(c, Icon::History, float(hx + 22), float(hy + 19), 22, theme::primary);
-    font_.draw(c, hx + 40, hy + 19 - font_.lineHeight(18) / 2, "History", 18, theme::text);
+    font_.draw(c, hx + 40, hy + 19 - font_.lineHeight(18) / 2, tr("History"), 18, theme::text);
     hit(Rect{hx, hy, hw, 38}, [this] { openHistory(); });
-    int ww = font_.measure("From a browser", 18) + 58, wx = hx - ww - 12;
+    int ww = font_.measure(tr("From a browser"), 18) + 58, wx = hx - ww - 12;
     c.fillRoundRect(wx, hy, ww, 38, 19, theme::surface);
     drawIcon(c, Icon::Web, float(wx + 22), float(hy + 19), 22, theme::primary);
-    font_.draw(c, wx + 40, hy + 19 - font_.lineHeight(18) / 2, "From a browser", 18, theme::text);
+    font_.draw(c, wx + 40, hy + 19 - font_.lineHeight(18) / 2, tr("From a browser"), 18, theme::text);
     hit(Rect{wx, hy, ww, 38}, [this] { webReceiveOpen_ = true; });
 
     renderLogo(c, cx, 220, 220);
     if (busy) drawSpinner(c, float(cx), 220, 128, 5, now_, theme::primary);
 
     font_.drawCentered(c, cx, 352, self_.alias, 50, theme::text, true, kContentW - 2 * kMargin);
-    std::string id = network_.ip.empty() ? "Offline" : "#" + util::ipSuffix(network_.ip);
+    std::string id = network_.ip.empty() ? tr("Offline") : "#" + util::ipSuffix(network_.ip);
     font_.drawCentered(c, cx, 420, id, 30, theme::textDim);
 
     std::string status;
     Color statusColor = theme::textDim;
     if (!network_.serverRunning) {
-        status = "Cannot receive: " + (network_.serverError.empty() ? std::string("server stopped") : network_.serverError);
+        status = tr("Cannot receive: ") + (network_.serverError.empty() ? std::string(tr("server stopped")) : network_.serverError);
         statusColor = theme::danger;
     } else if (network_.ip.empty()) {
-        status = "Connect to Wi-Fi to receive files";
+        status = tr("Connect to Wi-Fi to receive files");
         statusColor = theme::danger;
     } else {
-        status = "Ready to receive";
+        status = tr("Ready to receive");
     }
     int sw = font_.measure(status, 20);
     if (statusColor.r == theme::textDim.r && statusColor.g == theme::textDim.g) {
@@ -143,7 +143,7 @@ void App::renderReceiveTab(Canvas& c) {
     font_.drawCentered(c, cx, 474, status, 20, statusColor, false, kContentW - 2 * kMargin);
 
     // Quick Save as a segmented control, like the official app.
-    font_.drawCentered(c, cx, 522, "Quick Save", 18, theme::textDim);
+    font_.drawCentered(c, cx, 522, tr("Quick Save"), 18, theme::textDim);
     int segW = 150, segH = 50, sx = cx - segW * 3 / 2, sy = 552;
     c.fillRoundRect(sx, sy, segW * 3, segH, 25, theme::surface);
     for (int i = 0; i < 3; i++) {
@@ -156,10 +156,10 @@ void App::renderReceiveTab(Canvas& c) {
         hit(Rect{bx, sy, segW, segH}, [this, mode] { setQuickSave(mode); });
     }
 
-    std::string info = util::format("Port %u  \xC2\xB7  %s  \xC2\xB7  Saving to %s", unsigned(settings_.port),
-                                    !settings_.discoverable ? "Hidden from other devices"
-                                    : network_.multicastOk  ? "Discoverable"
-                                                            : "Multicast unavailable",
+    std::string info = util::format(tr("Port %u  \xC2\xB7  %s  \xC2\xB7  Saving to %s"), unsigned(settings_.port),
+                                    !settings_.discoverable ? tr("Hidden from other devices")
+                                    : network_.multicastOk  ? tr("Discoverable")
+                                                            : tr("Multicast unavailable"),
                                     settings_.saveDir.c_str());
     font_.drawCentered(c, cx, 626, info, 17, theme::textFaint, false, kContentW - 2 * kMargin);
 }
@@ -178,7 +178,7 @@ void App::renderDeviceCard(Canvas& c, const ls::Device& d, int x, int y, int w, 
     ls::Device dev = d;
     hit(Rect{x + w - 80, y, 80, h}, [this, dev] {
         core_.setFavorite(dev, !dev.favorite);
-        toast(dev.favorite ? dev.info.alias + " removed from favorites" : dev.info.alias + " added to favorites");
+        toast(dev.favorite ? util::format(tr("%s removed from favorites"), dev.info.alias.c_str()) : util::format(tr("%s added to favorites"), dev.info.alias.c_str()));
     });
     // Mark for sending to several devices at once.
     bool marked = isMarked(d);
@@ -188,7 +188,7 @@ void App::renderDeviceCard(Canvas& c, const ls::Device& d, int x, int y, int w, 
     int tx = x + 92, ty = y + 48;
     std::vector<std::string> tags = {"#" + util::ipSuffix(d.ip)};
     if (!d.info.deviceModel.empty()) tags.push_back(d.info.deviceModel);
-    tags.push_back(d.online ? (d.info.https ? "HTTPS" : "HTTP") : "Not seen yet");
+    tags.push_back(d.online ? (d.info.https ? "HTTPS" : "HTTP") : tr("Not seen yet"));
     for (const auto& tag : tags) {
         int tw = font_.measure(tag, 16) + 20;
         c.fillRoundRect(tx, ty, tw, 26, 8, focused ? theme::outline : theme::surfaceHigh);
@@ -199,13 +199,13 @@ void App::renderDeviceCard(Canvas& c, const ls::Device& d, int x, int y, int w, 
 
 void App::renderSendTab(Canvas& c) {
     int x0 = kContentX + kMargin, w = kContentW - 2 * kMargin;
-    font_.draw(c, x0, 28, "Selection", 22, theme::textDim);
+    font_.draw(c, x0, 28, tr("Selection"), 22, theme::textDim);
 
     struct Option {
         const char* label;
         Icon icon;
     };
-    const Option options[] = {{"File", Icon::File}, {"Folder", Icon::Folder}, {"Text", Icon::Text}, {"Album", Icon::Image}};
+    const Option options[] = {{tr("File"), Icon::File}, {tr("Folder"), Icon::Folder}, {tr("Text"), Icon::Text}, {tr("Album"), Icon::Image}};
     for (int i = 0; i < 4; i++) {
         int ow = std::min(196, (w - 3 * 20) / 4), ox = x0 + i * (ow + 20), oy = 66, oh = 116;
         bool focused = !railFocus_ && sendRow_ == 0 && sendCol_ == i;
@@ -236,44 +236,45 @@ void App::renderSendTab(Canvas& c) {
             if (!names.empty()) names += ", ";
             names += s.label;
         }
-        std::string summary = util::format("%zu item%s", selection_.size(), selection_.size() == 1 ? "" : "s");
+        std::string summary = util::format(selection_.size() == 1 ? tr("%zu item") : tr("%zu items"), selection_.size());
         if (total > 0) summary += "  \xC2\xB7  " + util::formatSize(total);
-        if (folders > 0) summary += util::format(folders == 1 ? "  \xC2\xB7  %d folder" : "  \xC2\xB7  %d folders", folders);
-        font_.draw(c, x0 + 24, y + 14, summary, 24, theme::text, true);
-        font_.draw(c, x0 + 24, y + 52, names, 19, theme::textDim, false, w - 340);
+        if (folders > 0) summary += util::format(folders == 1 ? tr("  \xC2\xB7  %d folder") : tr("  \xC2\xB7  %d folders"), folders);
+        // Edit and Share via link, as buttons for touch and with their controller buttons when focused.
+        int ew = 34 + font_.measure(tr("Edit"), 20), sw = 34 + font_.measure(tr("Share link"), 20);
+        int ex = x0 + w - 24 - ew, sx = ex - 28 - sw;
+        font_.draw(c, x0 + 24, y + 14, summary, 24, theme::text, true, sx - x0 - 48);
+        font_.draw(c, x0 + 24, y + 52, names, 19, theme::textDim, false, sx - x0 - 48);
         hit(Rect{x0, y, w, h}, [this] {
             editorOpen_ = true;
             editorList_ = ListView();
         });
-        // Edit and Share via link, as buttons for touch and with their controller buttons when focused.
-        int ex = x0 + w - 130, sx = x0 + w - 290;
         if (focused) drawButtonGlyph(c, font_, ex + 14, y + h / 2, 'A', 26);
-        font_.draw(c, ex + 34, y + h / 2 - font_.lineHeight(20) / 2, "Edit", 20, theme::textDim);
+        font_.draw(c, ex + 34, y + h / 2 - font_.lineHeight(20) / 2, tr("Edit"), 20, theme::textDim);
         if (focused) drawButtonGlyph(c, font_, sx + 14, y + h / 2, 'X', 26);
         else drawIcon(c, Icon::Web, float(sx + 14), float(y + h / 2), 24, theme::primary);
-        font_.draw(c, sx + 34, y + h / 2 - font_.lineHeight(20) / 2, "Share link", 20, theme::textDim);
-        hit(Rect{sx, y, 150, h}, [this] { shareSelection(); });
+        font_.draw(c, sx + 34, y + h / 2 - font_.lineHeight(20) / 2, tr("Share link"), 20, theme::textDim);
+        hit(Rect{sx, y, sw, h}, [this] { shareSelection(); });
         y += h + 26;
     } else {
         y += 4;
     }
 
-    font_.draw(c, x0, y, "Nearby devices", 22, theme::textDim);
+    font_.draw(c, x0, y, tr("Nearby devices"), 22, theme::textDim);
     // Like the official app, the icon turns backwards once every 2 seconds while searching.
     bool searching = core_.scanning() || now_ < refreshSpinUntil_;
     float spin = searching ? -2.0f * kPi * float(now_ % 2000) / 2000.0f : 0.0f;
-    int bw = font_.measure("Refresh", 18) + 58, bx = x0 + w - bw;
+    int bw = font_.measure(tr("Refresh"), 18) + 58, bx = x0 + w - bw;
     c.fillRoundRect(bx, y - 4, bw, 36, 18, theme::surface);
     drawIcon(c, Icon::Refresh, float(bx + 22), float(y + 14), 22, theme::primary, spin);
-    font_.draw(c, bx + 40, y + 14 - font_.lineHeight(18) / 2, "Refresh", 18, theme::text);
+    font_.draw(c, bx + 40, y + 14 - font_.lineHeight(18) / 2, tr("Refresh"), 18, theme::text);
     hit(Rect{bx, y - 4, bw, 36}, [this] { refreshDevices(); });
-    int aw = font_.measure("Add by IP", 18) + 60, ax = bx - aw - 12;
+    int aw = font_.measure(tr("Add by IP"), 18) + 60, ax = bx - aw - 12;
     c.fillRoundRect(ax, y - 4, aw, 36, 18, theme::surface);
     drawButtonGlyph(c, font_, ax + 22, y + 14, '-', 22);
-    font_.draw(c, ax + 42, y + 14 - font_.lineHeight(18) / 2, "Add by IP", 18, theme::text);
+    font_.draw(c, ax + 42, y + 14 - font_.lineHeight(18) / 2, tr("Add by IP"), 18, theme::text);
     hit(Rect{ax, y - 4, aw, 36}, [this] { addDeviceByIp(); });
     if (!marked_.empty()) {
-        std::string label = util::format("Send to %zu device%s", marked_.size(), marked_.size() == 1 ? "" : "s");
+        std::string label = util::format(marked_.size() == 1 ? tr("Send to %zu device") : tr("Send to %zu devices"), marked_.size());
         int mw = font_.measure(label, 18, true) + 54, mx = ax - mw - 12;
         c.fillRoundRect(mx, y - 4, mw, 36, 18, theme::primary);
         drawIcon(c, Icon::Send, float(mx + 22), float(y + 14), 20, theme::onPrimary);
@@ -289,9 +290,9 @@ void App::renderSendTab(Canvas& c) {
     if (sendRow_ < 0) sendRow_ = 0;
     if (devices_.empty()) {
         int cy = listY + 40;
-        font_.drawCentered(c, x0 + w / 2, cy, "No devices found yet", 24, theme::text);
-        auto lines = font_.wrap("Open LocalSend on the other device and make sure both are on the same Wi-Fi network. "
-                                "Press Y to search again, X for help, or \xE2\x88\x92 to add a device by its IP address.",
+        font_.drawCentered(c, x0 + w / 2, cy, tr("No devices found yet"), 24, theme::text);
+        auto lines = font_.wrap(tr("Open LocalSend on the other device and make sure both are on the same Wi-Fi network. "
+                                "Press Y to search again, X for help, or \xE2\x88\x92 to add a device by its IP address."),
                                 19, w - 160);
         for (size_t i = 0; i < lines.size(); i++) {
             font_.drawCentered(c, x0 + w / 2, cy + 44 + int(i) * 26, lines[i], 19, theme::textDim);
@@ -320,7 +321,7 @@ void App::renderSendTab(Canvas& c) {
 
 void App::renderSettingsTab(Canvas& c) {
     int x0 = kContentX + kMargin, w = kContentW - 2 * kMargin;
-    font_.draw(c, x0, 26, "Settings", 34, theme::text, true);
+    font_.draw(c, x0, 26, tr("Settings"), 34, theme::text, true);
 
     struct Row {
         std::string label;
@@ -331,23 +332,24 @@ void App::renderSettingsTab(Canvas& c) {
     std::string fp = self_.fingerprint.size() > 16 ? self_.fingerprint.substr(0, 16) + "\xE2\x80\xA6" : self_.fingerprint;
     // Order must match SettingsRow in app.cpp.
     std::vector<Row> rows = {
-        {"Device name", settings_.alias, -1, false},
-        {"Discoverable", "", settings_.discoverable ? 1 : 0, false},
-        {"Quick Save", quickSaveLabel(settings_.quickSave), -1, false},
-        {"Require PIN", "", settings_.requirePin ? 1 : 0, false},
-        {"PIN", settings_.pin.empty() ? "Not set" : std::string(settings_.pin.size(), '*'), -1, false},
-        {"Save to folder", settings_.saveDir, -1, false},
-        {"Subfolders", settings_.saveSubfolder == "sender" ? "By sender" : settings_.saveSubfolder == "date" ? "By date" : "None", -1, false},
-        {"Port", std::to_string(settings_.port), -1, false},
-        {"Encryption (HTTPS)", "", settings_.encryption ? 1 : 0, false},
-        {"Multicast address", settings_.multicastGroup, -1, false},
-        {"Save log to file", "", settings_.debugLog ? 1 : 0, false},
-        {"View log", "", -1, false},
-        {"Troubleshoot", "Help finding devices", -1, false},
-        {"Device", self_.deviceModel + "  \xC2\xB7  " + ls::deviceTypeName(self_.deviceType), -1, true},
-        {"IP address", network_.ip.empty() ? "Not connected" : network_.ip, -1, true},
-        {"Fingerprint", fp, -1, true},
-        {"Version", "localsend-nx " APP_VERSION_STRING "  \xC2\xB7  protocol " + std::string(ls::kProtocolVersion), -1, true},
+        {tr("Device name"), settings_.alias, -1, false},
+        {tr("Language"), languageLabel(settings_.language), -1, false},
+        {tr("Discoverable"), "", settings_.discoverable ? 1 : 0, false},
+        {tr("Quick Save"), quickSaveLabel(settings_.quickSave), -1, false},
+        {tr("Require PIN"), "", settings_.requirePin ? 1 : 0, false},
+        {tr("PIN"), settings_.pin.empty() ? tr("Not set") : std::string(settings_.pin.size(), '*'), -1, false},
+        {tr("Save to folder"), settings_.saveDir, -1, false},
+        {tr("Subfolders"), settings_.saveSubfolder == "sender" ? tr("By sender") : settings_.saveSubfolder == "date" ? tr("By date") : tr("None"), -1, false},
+        {tr("Port"), std::to_string(settings_.port), -1, false},
+        {tr("Encryption (HTTPS)"), "", settings_.encryption ? 1 : 0, false},
+        {tr("Multicast address"), settings_.multicastGroup, -1, false},
+        {tr("Save log to file"), "", settings_.debugLog ? 1 : 0, false},
+        {tr("View log"), "", -1, false},
+        {tr("Troubleshoot"), tr("Help finding devices"), -1, false},
+        {tr("Device"), self_.deviceModel + "  \xC2\xB7  " + ls::deviceTypeName(self_.deviceType), -1, true},
+        {tr("IP address"), network_.ip.empty() ? tr("Not connected") : network_.ip, -1, true},
+        {tr("Fingerprint"), fp, -1, true},
+        {tr("Version"), "localsend-nx " APP_VERSION_STRING "  \xC2\xB7  protocol " + std::string(ls::kProtocolVersion), -1, true},
     };
 
     int listY = 92, listH = kContentH - listY - 12, rowH = 66;
@@ -391,7 +393,7 @@ void App::renderIncomingRequest(Canvas& c) {
     font_.drawCentered(c, cx, y + 152, sub, 19, theme::textDim);
 
     ls::TransferTotals t = ls::totals(incoming_.files);
-    std::string what = util::format("wants to send you %zu file%s (%s)", t.files, t.files == 1 ? "" : "s", util::formatSize(t.totalBytes).c_str());
+    std::string what = util::format(t.files == 1 ? tr("wants to send you %zu file (%s)") : tr("wants to send you %zu files (%s)"), t.files, util::formatSize(t.totalBytes).c_str());
     font_.drawCentered(c, cx, y + 192, what, 22, theme::text);
 
     int ly = y + 236;
@@ -404,15 +406,15 @@ void App::renderIncomingRequest(Canvas& c) {
         ly += 30;
     }
     if (incoming_.files.size() > shown) {
-        font_.draw(c, x + 80, ly, util::format("and %zu more", incoming_.files.size() - shown), 19, theme::textFaint);
+        font_.draw(c, x + 80, ly, util::format(tr("and %zu more"), incoming_.files.size() - shown), 19, theme::textFaint);
     }
 
     int bw = 220, bh = 58, by = y + h - bh - 28;
     int declineX = cx - bw - 12, acceptX = cx + 12;
     c.fillRoundRect(declineX, by, bw, bh, 29, theme::surfaceHigh);
-    font_.drawCentered(c, declineX + bw / 2, by + bh / 2 - font_.lineHeight(22) / 2, "Decline", 22, theme::text);
+    font_.drawCentered(c, declineX + bw / 2, by + bh / 2 - font_.lineHeight(22) / 2, tr("Decline"), 22, theme::text);
     c.fillRoundRect(acceptX, by, bw, bh, 29, theme::primary);
-    font_.drawCentered(c, acceptX + bw / 2, by + bh / 2 - font_.lineHeight(22) / 2, "Accept", 22, theme::onPrimary, true);
+    font_.drawCentered(c, acceptX + bw / 2, by + bh / 2 - font_.lineHeight(22) / 2, tr("Accept"), 22, theme::onPrimary, true);
     if (requestButton_ == 0) drawFocusRing(c, declineX, by, bw, bh, 29);
     else drawFocusRing(c, acceptX, by, bw, bh, 29);
     hit(Rect{declineX, by, bw, bh}, [this] { core_.decideIncoming(false); });
@@ -425,19 +427,19 @@ void App::renderUpdatePrompt(Canvas& c) {
     c.fillRoundRect(x, y, w, h, 28, theme::surface);
     int cx = x + w / 2;
     renderLogo(c, cx, y + 76, 96);
-    font_.drawCentered(c, cx, y + 140, "Update LocalSend NX?", 30, theme::text, true);
-    std::string version = updateVersion_.empty() ? "an unknown version" : "version " + updateVersion_;
-    std::string what = updateSender_ + " sent " + version + ".";
+    font_.drawCentered(c, cx, y + 140, tr("Update LocalSend NX?"), 30, theme::text, true);
+    std::string version = updateVersion_.empty() ? tr("an unknown version") : util::format(tr("version %s"), updateVersion_.c_str());
+    std::string what = util::format(tr("%s sent %s."), updateSender_.c_str(), version.c_str());
     font_.drawCentered(c, cx, y + 190, what, 21, theme::text, false, w - 60);
-    std::string now = std::string("You're running version ") + APP_VERSION_STRING + ".";
+    std::string now = util::format(tr("You're running version %s."), APP_VERSION_STRING);
     font_.drawCentered(c, cx, y + 222, now, 19, theme::textDim, false, w - 60);
 
     int bw = 220, bh = 58, by = y + h - bh - 28;
     int laterX = cx - bw - 12, updateX = cx + 12;
     c.fillRoundRect(laterX, by, bw, bh, 29, theme::surfaceHigh);
-    font_.drawCentered(c, laterX + bw / 2, by + bh / 2 - font_.lineHeight(22) / 2, "Not now", 22, theme::text);
+    font_.drawCentered(c, laterX + bw / 2, by + bh / 2 - font_.lineHeight(22) / 2, tr("Not now"), 22, theme::text);
     c.fillRoundRect(updateX, by, bw, bh, 29, theme::primary);
-    font_.drawCentered(c, updateX + bw / 2, by + bh / 2 - font_.lineHeight(22) / 2, "Update", 22, theme::onPrimary, true);
+    font_.drawCentered(c, updateX + bw / 2, by + bh / 2 - font_.lineHeight(22) / 2, tr("Update"), 22, theme::onPrimary, true);
     drawFocusRing(c, updateButton_ == 0 ? laterX : updateX, by, bw, bh, 29);
     hit(Rect{laterX, by, bw, bh}, [this] { updatePath_.clear(); });
     hit(Rect{updateX, by, bw, bh}, [this] { installUpdate(); });
@@ -461,36 +463,36 @@ void App::renderProgress(Canvas& c, bool receiving) {
     bool active = false, waiting = false;
     if (receiving) {
         switch (incoming_.state) {
-            case ls::IncomingState::Receiving: title = "Receiving files"; active = true; break;
-            case ls::IncomingState::Finished: title = "Files received"; messageColor = theme::success;
-                message = "Saved to " + incoming_.saveDir; break;
-            case ls::IncomingState::Canceled: title = "Transfer canceled"; messageColor = theme::danger; break;
-            case ls::IncomingState::Failed: title = "Finished with errors"; messageColor = theme::danger; break;
+            case ls::IncomingState::Receiving: title = tr("Receiving files"); active = true; break;
+            case ls::IncomingState::Finished: title = tr("Files received"); messageColor = theme::success;
+                message = util::format(tr("Saved to %s"), incoming_.saveDir.c_str()); break;
+            case ls::IncomingState::Canceled: title = tr("Transfer canceled"); messageColor = theme::danger; break;
+            case ls::IncomingState::Failed: title = tr("Finished with errors"); messageColor = theme::danger; break;
             default: break;
         }
     } else {
         switch (outgoing_.state) {
-            case ls::OutgoingState::Waiting: title = "Waiting for response"; waiting = true; active = true;
-                message = "Waiting for " + peer.alias + " to accept the request..."; break;
-            case ls::OutgoingState::NeedPin: title = "PIN required"; waiting = true; active = true;
-                message = outgoing_.pinRejected ? "The PIN was wrong." : "The receiver requires a PIN."; break;
-            case ls::OutgoingState::Sending: title = "Sending files"; active = true; break;
-            case ls::OutgoingState::Finished: title = "Sent"; messageColor = theme::success; break;
-            case ls::OutgoingState::Declined: title = "Declined"; messageColor = theme::danger; break;
-            case ls::OutgoingState::Busy: title = "Receiver busy"; messageColor = theme::danger; break;
-            case ls::OutgoingState::Failed: title = "Transfer failed"; messageColor = theme::danger; break;
-            case ls::OutgoingState::Canceled: title = "Transfer canceled"; messageColor = theme::danger; break;
+            case ls::OutgoingState::Waiting: title = tr("Waiting for response"); waiting = true; active = true;
+                message = util::format(tr("Waiting for %s to accept the request..."), peer.alias.c_str()); break;
+            case ls::OutgoingState::NeedPin: title = tr("PIN required"); waiting = true; active = true;
+                message = outgoing_.pinRejected ? tr("The PIN was wrong.") : tr("The receiver requires a PIN."); break;
+            case ls::OutgoingState::Sending: title = tr("Sending files"); active = true; break;
+            case ls::OutgoingState::Finished: title = tr("Sent"); messageColor = theme::success; break;
+            case ls::OutgoingState::Declined: title = tr("Declined"); messageColor = theme::danger; break;
+            case ls::OutgoingState::Busy: title = tr("Receiver busy"); messageColor = theme::danger; break;
+            case ls::OutgoingState::Failed: title = tr("Transfer failed"); messageColor = theme::danger; break;
+            case ls::OutgoingState::Canceled: title = tr("Transfer canceled"); messageColor = theme::danger; break;
             default: break;
         }
     }
 
     if (!receiving && multiTotal_ > 1) {
-        title += util::format("  \xC2\xB7  %d of %d", multiTotal_ - int(multiQueue_.size()), multiTotal_);
+        title += util::format(tr("  \xC2\xB7  %d of %d"), multiTotal_ - int(multiQueue_.size()), multiTotal_);
     }
     font_.draw(c, x0, 26, title, 34, theme::text, true);
     c.fillCircle(float(x0 + 22), 110, 22, theme::primaryContainer);
     drawIcon(c, deviceIcon(peer.deviceType), float(x0 + 22), 110, 26, theme::onPrimaryContainer);
-    font_.draw(c, x0 + 58, 96, (receiving ? "From " : "To ") + peer.alias, 22, theme::text, true, w - 300);
+    font_.draw(c, x0 + 58, 96, util::format(receiving ? tr("From %s") : tr("To %s"), peer.alias.c_str()), 22, theme::text, true, w - 300);
     font_.drawRight(c, x0 + w, 98, peerIp, 19, theme::textFaint);
 
     ls::TransferTotals t = ls::totals(files);
@@ -500,7 +502,7 @@ void App::renderProgress(Canvas& c, bool receiving) {
     } else {
         float p = t.totalBytes ? float(double(t.doneBytes) / double(t.totalBytes)) : (active ? 0.0f : 1.0f);
         drawProgressBar(c, x0, 150, w, 14, p, theme::surfaceHigh, theme::primary);
-        std::string left = util::format("%s of %s  \xC2\xB7  %zu/%zu files", util::formatSize(t.doneBytes).c_str(),
+        std::string left = util::format(tr("%s of %s  \xC2\xB7  %zu/%zu files"), util::formatSize(t.doneBytes).c_str(),
                                         util::formatSize(t.totalBytes).c_str(), t.finishedFiles, t.files);
         font_.draw(c, x0, 176, left, 19, theme::textDim);
         uint64_t end = active ? now_ : (finished ? finished : now_);
@@ -509,7 +511,7 @@ void App::renderProgress(Canvas& c, bool receiving) {
             double speed = double(t.doneBytes) / secs;
             std::string right = util::formatSpeed(speed);
             if (active && speed > 1 && t.totalBytes > t.doneBytes) {
-                right += "  \xC2\xB7  " + util::formatDuration(uint64_t(double(t.totalBytes - t.doneBytes) / speed)) + " left";
+                right += "  \xC2\xB7  " + util::format(tr("%s left"), util::formatDuration(uint64_t(double(t.totalBytes - t.doneBytes) / speed)).c_str());
             } else if (!active) {
                 right += "  \xC2\xB7  " + util::formatDuration(uint64_t(secs + 0.5));
             }
@@ -540,13 +542,13 @@ void App::renderProgress(Canvas& c, bool receiving) {
             }
             case ls::FileState::Done:
                 drawIcon(c, Icon::Check, float(x0 + 70), float(sy + 8), 18, theme::success);
-                font_.draw(c, x0 + 84, sy - 2, receiving && !f.path.empty() ? f.path : "Done", 16, theme::textFaint, false, w - 120);
+                font_.draw(c, x0 + 84, sy - 2, receiving && !f.path.empty() ? f.path : tr("Done"), 16, theme::textFaint, false, w - 120);
                 break;
             case ls::FileState::Failed:
-                font_.draw(c, x0 + 60, sy - 2, "Failed: " + f.error, 16, theme::danger, false, w - 90);
+                font_.draw(c, x0 + 60, sy - 2, tr("Failed: ") + f.error, 16, theme::danger, false, w - 90);
                 break;
-            case ls::FileState::Skipped: font_.draw(c, x0 + 60, sy - 2, "Skipped", 16, theme::textFaint); break;
-            case ls::FileState::Queued: font_.draw(c, x0 + 60, sy - 2, "Waiting", 16, theme::textFaint); break;
+            case ls::FileState::Skipped: font_.draw(c, x0 + 60, sy - 2, tr("Skipped"), 16, theme::textFaint); break;
+            case ls::FileState::Queued: font_.draw(c, x0 + 60, sy - 2, tr("Waiting"), 16, theme::textFaint); break;
         }
     }
     c.popClip();
@@ -559,8 +561,8 @@ void App::renderMessage(Canvas& c) {
     c.fillRoundRect(x, y, w, h, 28, theme::surface);
     if (m.title.empty()) {
         drawIcon(c, Icon::Text, float(x + 52), float(y + 52), 34, theme::primary);
-        font_.draw(c, x + 84, y + 28, "Message", 28, theme::text, true);
-        font_.draw(c, x + 84, y + 64, "from " + m.alias, 19, theme::textDim, false, w - 120);
+        font_.draw(c, x + 84, y + 28, tr("Message"), 28, theme::text, true);
+        font_.draw(c, x + 84, y + 64, util::format(tr("from %s"), m.alias.c_str()), 19, theme::textDim, false, w - 120);
     } else {
         font_.draw(c, x + 40, y + 40, m.title, 28, theme::text, true, w - 80);
     }
@@ -581,7 +583,7 @@ void App::renderMessage(Canvas& c) {
 
     int bw = 220, bh = 58, bx = x + w / 2 - bw / 2, by = y + h - bh - 22;
     c.fillRoundRect(bx, by, bw, bh, 29, theme::primary);
-    font_.drawCentered(c, bx + bw / 2, by + bh / 2 - font_.lineHeight(22) / 2, "Close", 22, theme::onPrimary, true);
+    font_.drawCentered(c, bx + bw / 2, by + bh / 2 - font_.lineHeight(22) / 2, tr("Close"), 22, theme::onPrimary, true);
     drawFocusRing(c, bx, by, bw, bh, 29);
     hit(Rect{bx, by, bw, bh}, [this] {
         if (!messages_.empty()) messages_.pop_front();
@@ -598,15 +600,15 @@ void App::renderBrowser(Canvas& c) {
     bool folderMode = browserMode_ != BrowserMode::Files;
     bool picking = browserMode_ == BrowserMode::SaveFolder;
     if (picking) {
-        font_.draw(c, x0, 22, "Save received files to", 32, theme::text, true);
-        std::string now = "Now: " + settings_.saveDir;
+        font_.draw(c, x0, 22, tr("Save received files to"), 32, theme::text, true);
+        std::string now = tr("Now: ") + settings_.saveDir;
         int nowW = std::min(font_.measure(now, 18), w - 420);
         font_.draw(c, x0 + w - nowW, 30, now, 18, theme::textFaint, false, nowW);
     } else {
-        font_.draw(c, x0, 22, folderMode ? "Choose folders" : "Choose files", 32, theme::text, true);
+        font_.draw(c, x0, 22, folderMode ? tr("Choose folders") : tr("Choose files"), 32, theme::text, true);
         uint64_t total = 0;
         for (const auto& s : selection_) total += s.size;
-        std::string summary = selection_.empty() ? "Nothing selected" : util::format("%zu selected", selection_.size());
+        std::string summary = selection_.empty() ? tr("Nothing selected") : util::format(tr("%zu selected"), selection_.size());
         if (total > 0) summary += "  \xC2\xB7  " + util::formatSize(total);
         font_.drawRight(c, x0 + w, 30, summary, 20, selection_.empty() ? theme::textFaint : theme::primary);
     }
@@ -620,9 +622,9 @@ void App::renderBrowser(Canvas& c) {
     int listY = 122, listH = kContentH - listY - 10, rowH = 60;
     browserList_.layout(int(entries_.size()), rowH, listH);
     if (!browserError_.empty() || entries_.empty()) {
-        std::string empty = picking      ? "This folder is empty. Press X to save here."
-                            : folderMode ? "This folder is empty. Press X to choose it."
-                                         : "This folder is empty";
+        std::string empty = picking      ? tr("This folder is empty. Press X to save here.")
+                            : folderMode ? tr("This folder is empty. Press X to choose it.")
+                                         : tr("This folder is empty");
         font_.drawCentered(c, x0 + w / 2, listY + 80, browserError_.empty() ? empty : browserError_, 22, theme::textDim);
         return;
     }
@@ -655,7 +657,7 @@ void App::renderBrowser(Canvas& c) {
             });
             continue;
         }
-        font_.drawRight(c, x0 + w - 64, y + h / 2 - font_.lineHeight(18) / 2, e.dir ? "Folder" : util::formatSize(e.size), 18, theme::textFaint);
+        font_.drawRight(c, x0 + w - 64, y + h / 2 - font_.lineHeight(18) / 2, e.dir ? tr("Folder") : util::formatSize(e.size), 18, theme::textFaint);
         if (!e.dir || selected || folderMode) drawCheckCircle(c, float(x0 + w - 30), float(y + h / 2), 13, selected);
         // Tapping the check mark selects; tapping elsewhere opens folders or selects files.
         hit(Rect{x0, std::max(y, listY), w - 64, h}, [this, index] {
@@ -688,9 +690,9 @@ void App::renderEditor(Canvas& c) {
     c.fillRect(kContentX, 0, kContentW, kContentH, theme::bg);
     hit(Rect{0, 0, kScreenW, kContentH}, nullptr);
     int x0 = kContentX + kMargin, w = kContentW - 2 * kMargin;
-    font_.draw(c, x0, 22, "Selection", 32, theme::text, true);
+    font_.draw(c, x0, 22, tr("Selection"), 32, theme::text, true);
     if (selection_.empty()) {
-        font_.drawCentered(c, x0 + w / 2, 200, "Nothing selected", 22, theme::textDim);
+        font_.drawCentered(c, x0 + w / 2, 200, tr("Nothing selected"), 22, theme::textDim);
         return;
     }
     int listY = 84, listH = kContentH - listY - 10, rowH = 64;
@@ -709,7 +711,7 @@ void App::renderEditor(Canvas& c) {
         if (s.item.isText || s.dir) drawIcon(c, icon, float(x0 + 32), float(y + h / 2), 30, s.dir ? theme::primary : theme::textDim);
         else drawFileThumb(c, s.item.path, icon, x0 + 32, y + h / 2, theme::textDim);
         font_.draw(c, x0 + 64, y + h / 2 - font_.lineHeight(21) / 2, s.label, 21, theme::text, false, w - 260);
-        std::string size = s.dir ? "Folder" : util::formatSize(s.size);
+        std::string size = s.dir ? tr("Folder") : util::formatSize(s.size);
         font_.drawRight(c, x0 + w - 70, y + h / 2 - font_.lineHeight(18) / 2, size, 18, theme::textFaint);
         drawIcon(c, Icon::Close, float(x0 + w - 32), float(y + h / 2), 26, theme::textDim);
         size_t index = i;

@@ -15,6 +15,8 @@ void sleepMs(uint32_t ms);
 bool localIpv4(uint32_t& addr, uint32_t& mask);
 
 std::string deviceModel();
+// Console or OS language as a code such as "en", "ja" or "zh-TW".
+std::string systemLanguage();
 std::string dataDir();
 std::string defaultSaveDir();
 

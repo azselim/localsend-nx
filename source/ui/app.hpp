@@ -10,6 +10,7 @@
 #include "core.hpp"
 #include "font.hpp"
 #include "gfx.hpp"
+#include "i18n.hpp"
 #include "input.hpp"
 #include "thumbs.hpp"
 #include "widgets.hpp"
@@ -126,6 +127,7 @@ private:
     void toggleQuickSave();
     void setQuickSave(ls::QuickSave mode);
     static const char* quickSaveLabel(ls::QuickSave mode);
+    static std::string languageLabel(const std::string& code);
     void refreshDevices();
     void enterText();
     void addDeviceByIp();

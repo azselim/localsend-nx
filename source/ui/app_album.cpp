@@ -71,11 +71,11 @@ static void scanAlbum(const std::string& dir, int depth, std::vector<std::pair<s
 }
 
 static std::string dayLabel(int day) {
-    static const char* months[] = {"January", "February", "March", "April", "May", "June", "July",
-                                   "August", "September", "October", "November", "December"};
-    static const char* weekdays[] = {"Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"};
+    const char* months[] = {tr("January"), tr("February"), tr("March"), tr("April"), tr("May"), tr("June"), tr("July"),
+                                   tr("August"), tr("September"), tr("October"), tr("November"), tr("December")};
+    const char* weekdays[] = {tr("Sunday"), tr("Monday"), tr("Tuesday"), tr("Wednesday"), tr("Thursday"), tr("Friday"), tr("Saturday")};
     int y = day / 10000, m = day / 100 % 100, d = day % 100;
-    if (m < 1 || m > 12) return "Unknown date";
+    if (m < 1 || m > 12) return tr("Unknown date");
     time_t now = time(nullptr);
     tm today = *localtime(&now);
     tm t{};
@@ -87,8 +87,8 @@ static std::string dayLabel(int day) {
     tm todayNoon = today;
     todayNoon.tm_hour = 12, todayNoon.tm_min = 0, todayNoon.tm_sec = 0;
     long days = long(difftime(mktime(&todayNoon), when) / 86400.0 + 0.5);
-    if (days == 0) return "Today";
-    if (days == 1) return "Yesterday";
+    if (days == 0) return tr("Today");
+    if (days == 1) return tr("Yesterday");
     std::string label = std::string(weekdays[t.tm_wday]) + ", " + months[m - 1] + " " + std::to_string(d);
     if (y != today.tm_year + 1900) label += ", " + std::to_string(y);
     return label;
@@ -214,12 +214,12 @@ void App::albumToggleDay(int day) {
 void App::albumHints(std::vector<Hint>& h) {
     if (!album_.empty() && albumFocus_ < int(album_.size())) {
         bool selected = isSelected(album_[size_t(albumFocus_)].path);
-        h.push_back({'A', selected ? "Unselect" : "Select", [this] { albumToggle(albumFocus_); }});
+        h.push_back({'A', selected ? tr("Unselect") : tr("Select"), [this] { albumToggle(albumFocus_); }});
         int day = album_[size_t(albumFocus_)].day;
-        h.push_back({'Y', albumDaySelected(day) ? "Unselect day" : "Select day", [this, day] { albumToggleDay(day); }});
+        h.push_back({'Y', albumDaySelected(day) ? tr("Unselect day") : tr("Select day"), [this, day] { albumToggleDay(day); }});
     }
-    h.push_back({'B', "Back", [this] { albumOpen_ = false; }});
-    h.push_back({'+', "Done", [this] { albumOpen_ = false; }});
+    h.push_back({'B', tr("Back"), [this] { albumOpen_ = false; }});
+    h.push_back({'+', tr("Done"), [this] { albumOpen_ = false; }});
 }
 
 void App::renderAlbum(Canvas& c) {
@@ -228,14 +228,14 @@ void App::renderAlbum(Canvas& c) {
     hit(Rect{0, 0, kScreenW, kContentH}, nullptr);
     int x0 = kContentX + kMargin, w = kContentW - 2 * kMargin;
 
-    font_.draw(c, x0, 22, "Album", 32, theme::text, true);
-    std::string summary = selection_.empty() ? util::format("%zu captures", album_.size())
-                                             : util::format("%zu selected", selection_.size());
+    font_.draw(c, x0, 22, tr("Album"), 32, theme::text, true);
+    std::string summary = selection_.empty() ? util::format(tr("%zu captures"), album_.size())
+                                             : util::format(tr("%zu selected"), selection_.size());
     font_.drawRight(c, x0 + w, 30, summary, 20, selection_.empty() ? theme::textFaint : theme::primary);
 
     int listY = kAlbumListY, listH = kContentH - listY - 10;
     if (album_.empty()) {
-        font_.drawCentered(c, x0 + w / 2, listY + 120, "No screenshots or videos in the Album yet", 22, theme::textDim);
+        font_.drawCentered(c, x0 + w / 2, listY + 120, tr("No screenshots or videos in the Album yet"), 22, theme::textDim);
         return;
     }
     thumbs_->beginFrame();
@@ -271,7 +271,7 @@ void App::renderAlbum(Canvas& c) {
                 float pts[] = {float(tx + tw / 2 - 8), float(y + th / 2 - 12), float(tx + tw / 2 + 13), float(y + th / 2),
                                float(tx + tw / 2 - 8), float(y + th / 2 + 12)};
                 c.fillPolygon(pts, 3, theme::text);
-                font_.draw(c, tx + 10, y + th - 30, "Video", 16, theme::textDim);
+                font_.draw(c, tx + 10, y + th - 30, tr("Video"), 16, theme::textDim);
             }
             if (selected) {
                 c.strokeRoundRect(tx, y, tw, th, 4, 4, theme::primary);

@@ -31,6 +31,23 @@ std::string deviceModel() {
     return "Nintendo Switch";
 }
 
+std::string systemLanguage() {
+    static const char* const codes[SetLanguage_Total] = {
+        "ja", "en", "fr", "de", "it", "es", "zh-CN", "ko", "nl", "pt", "ru", "zh-TW", "en", "fr", "es", "zh-CN", "zh-TW", "pt-BR",
+    };
+    u64 code = 0;
+    SetLanguage lang;
+    std::string out = "en";
+    if (R_SUCCEEDED(setInitialize())) {
+        if (R_SUCCEEDED(setGetSystemLanguage(&code)) && R_SUCCEEDED(setMakeLanguage(code, &lang)) &&
+            lang >= 0 && lang < SetLanguage_Total) {
+            out = codes[lang];
+        }
+        setExit();
+    }
+    return out;
+}
+
 std::string dataDir() {
     return "sdmc:/switch/localsend-nx";
 }

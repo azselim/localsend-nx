@@ -68,6 +68,8 @@ App::App(ls::Core& core, Font& font, Services& services) : core_(core), font_(fo
 }
 
 bool App::loadAssets(const std::string& dir) {
+    initLanguages(dir);
+    setLanguage(core_.settings().language);
     if (!logo_.loadPng(util::joinPath(dir, "logo.png"))) return false;
     // The official app tints the logo with its accent color in dark mode.
     uint32_t tint = uint32_t(theme::primary.r) | uint32_t(theme::primary.g) << 8 | uint32_t(theme::primary.b) << 16;
@@ -88,7 +90,7 @@ void App::refreshDevices() {
     core_.refreshDevices(true);
     core_.scanSubnet();
     refreshSpinUntil_ = now_ + 2500;
-    toast("Looking for devices...");
+    toast(tr("Looking for devices..."));
 }
 
 bool App::transferActive() const {
@@ -166,24 +168,32 @@ void App::setQuickSave(ls::QuickSave mode) {
     s.quickSave = mode;
     core_.applySettings(s);
     switch (mode) {
-        case ls::QuickSave::Off: toast("Quick Save off"); break;
-        case ls::QuickSave::Favorites: toast("Quick Save: files from favorite devices are accepted automatically"); break;
-        case ls::QuickSave::On: toast("Quick Save on: all incoming files are accepted automatically"); break;
+        case ls::QuickSave::Off: toast(tr("Quick Save off")); break;
+        case ls::QuickSave::Favorites: toast(tr("Quick Save: files from favorite devices are accepted automatically")); break;
+        case ls::QuickSave::On: toast(tr("Quick Save on: all incoming files are accepted automatically")); break;
     }
+}
+
+std::string App::languageLabel(const std::string& code) {
+    std::string name = currentLanguage();
+    for (const auto& l : languages()) {
+        if (l.code == currentLanguage()) name = l.name;
+    }
+    return code == "system" ? util::format(tr("System (%s)"), name.c_str()) : name;
 }
 
 const char* App::quickSaveLabel(ls::QuickSave mode) {
     switch (mode) {
-        case ls::QuickSave::Off: return "Off";
-        case ls::QuickSave::Favorites: return "Favorites";
-        case ls::QuickSave::On: return "On";
+        case ls::QuickSave::Off: return tr("Off");
+        case ls::QuickSave::Favorites: return tr("Favorites");
+        case ls::QuickSave::On: return tr("On");
     }
-    return "Off";
+    return tr("Off");
 }
 
 void App::addDeviceByIp() {
     std::string value;
-    if (!services_.editText("IP address of the other device", "", value, 21, true)) return;
+    if (!services_.editText(tr("IP address of the other device"), "", value, 21, true)) return;
     value = util::trim(value);
     if (value.empty()) return;
     std::string ip = value;
@@ -196,18 +206,18 @@ void App::addDeviceByIp() {
     }
     uint32_t addr;
     if (!util::parseIpv4(ip, addr)) {
-        toast("That is not an IP address, like 192.168.1.20");
+        toast(tr("That is not an IP address, like 192.168.1.20"));
         return;
     }
     core_.addDeviceByAddress(ip, port);
-    toast("Looking for a device at " + ip + "...");
+    toast(util::format(tr("Looking for a device at %s..."), ip.c_str()));
 }
 
 void App::showTroubleshoot() {
-    std::string self = network_.ip.empty() ? "not connected" : network_.ip + ", port " + std::to_string(settings_.port);
+    std::string self = network_.ip.empty() ? tr("not connected") : util::format(tr("%s, port %u"), network_.ip.c_str(), unsigned(settings_.port));
     ls::ReceivedMessage m;
-    m.title = "Can't find a device?";
-    m.text =
+    m.title = tr("Can't find a device?");
+    m.text = util::format(tr(
         "\xE2\x80\xA2 Both devices must be on the same Wi-Fi network. Guest networks and routers with \"AP isolation\" "
         "or \"client isolation\" keep devices from seeing each other.\n"
         "\xE2\x80\xA2 Open LocalSend on the other device and keep it on screen while you search.\n"
@@ -216,14 +226,14 @@ void App::showTroubleshoot() {
         "\xE2\x80\xA2 Still nothing? Press \xE2\x88\x92 on the Send tab and type the other device's IP address. "
         "LocalSend shows it on its Receive page or in its settings.\n"
         "\xE2\x80\xA2 On a computer, allow LocalSend through the firewall (TCP and UDP port 53317).\n"
-        "\xE2\x80\xA2 Both devices must use the same port. This Switch: " + self + ".";
+        "\xE2\x80\xA2 Both devices must use the same port. This Switch: %s."), self.c_str());
     messages_.push_back(m);
     messageScroll_ = ListView();
 }
 
 void App::enterText() {
     std::string text;
-    if (services_.editText("Text to send", "", text, 2000, false) && !text.empty()) {
+    if (services_.editText(tr("Text to send"), "", text, 2000, false) && !text.empty()) {
         ls::SendItem item;
         item.isText = true;
         item.text = text;
@@ -272,12 +282,12 @@ void App::toggleMark(const ls::Device& d) {
     auto it = std::find(marked_.begin(), marked_.end(), key);
     if (it != marked_.end()) marked_.erase(it);
     else marked_.push_back(key);
-    if (marked_.size() == 1 && it == marked_.end()) toast("Mark more devices, then press A to send to all of them");
+    if (marked_.size() == 1 && it == marked_.end()) toast(tr("Mark more devices, then press A to send to all of them"));
 }
 
 void App::sendToMarked() {
     if (selection_.empty()) {
-        toast("Choose files or text to send first");
+        toast(tr("Choose files or text to send first"));
         return;
     }
     multiQueue_.clear();
@@ -308,7 +318,7 @@ void App::advanceMultiSend() {
     bool closed = outgoing_.state == ls::OutgoingState::Idle;
     if (!closed && (!ended || now_ < outgoing_.finishedMs + 1500)) return;
     if (multiQueue_.empty()) {
-        if (multiTotal_ > 1) toast(util::format("Sent to %d of %d devices", multiSent_, multiTotal_));
+        if (multiTotal_ > 1) toast(util::format(tr("Sent to %d of %d devices"), multiSent_, multiTotal_));
         if (multiSent_ > 0) {
             selection_.clear();
             editorOpen_ = false;
@@ -325,7 +335,7 @@ void App::advanceMultiSend() {
 
 void App::sendTo(const ls::Device& device) {
     if (selection_.empty()) {
-        toast("Choose files or text to send first");
+        toast(tr("Choose files or text to send first"));
         return;
     }
     std::vector<ls::SendItem> items;
@@ -356,7 +366,7 @@ void App::activateSendFocus() {
 
 // Order must match the rows in App::renderSettingsTab.
 enum SettingsRow {
-    RowAlias, RowDiscoverable, RowQuickSave, RowRequirePin, RowPin, RowSaveDir, RowSaveSubfolder, RowPort, RowEncryption,
+    RowAlias, RowLanguage, RowDiscoverable, RowQuickSave, RowRequirePin, RowPin, RowSaveDir, RowSaveSubfolder, RowPort, RowEncryption,
     RowMulticast, RowDebugLog, RowViewLog, RowTroubleshoot,
     RowDevice, RowIp, RowFingerprint, RowVersion, RowCount
 };
@@ -366,7 +376,7 @@ void App::activateSetting(int row) {
     std::string value;
     switch (row) {
         case RowAlias:
-            if (services_.editText("Device name", s.alias, value, 32, false)) {
+            if (services_.editText(tr("Device name"), s.alias, value, 32, false)) {
                 value = util::trim(value);
                 if (!value.empty()) {
                     s.alias = value;
@@ -374,17 +384,27 @@ void App::activateSetting(int row) {
                 }
             }
             break;
+        case RowLanguage: {
+            // Cycles through the console language, then each available language.
+            const auto& langs = languages();
+            size_t i = 0;
+            while (i < langs.size() && langs[i].code != s.language) i++;
+            s.language = s.language == "system" ? langs.front().code : i + 1 < langs.size() ? langs[i + 1].code : "system";
+            core_.applySettings(s);
+            setLanguage(s.language);
+            break;
+        }
         case RowQuickSave: toggleQuickSave(); break;
         case RowRequirePin:
             if (!s.requirePin && s.pin.empty()) {
-                if (!services_.editText("PIN for incoming transfers", "", value, 16, false) || util::trim(value).empty()) break;
+                if (!services_.editText(tr("PIN for incoming transfers"), "", value, 16, false) || util::trim(value).empty()) break;
                 s.pin = util::trim(value);
             }
             s.requirePin = !s.requirePin;
             core_.applySettings(s);
             break;
         case RowPin:
-            if (services_.editText("PIN for incoming transfers", s.pin, value, 16, false)) {
+            if (services_.editText(tr("PIN for incoming transfers"), s.pin, value, 16, false)) {
                 s.pin = util::trim(value);
                 if (s.pin.empty()) s.requirePin = false;
                 core_.applySettings(s);
@@ -396,50 +416,50 @@ void App::activateSetting(int row) {
             core_.applySettings(s);
             break;
         case RowPort:
-            if (services_.editText("Port", std::to_string(s.port), value, 5, true)) {
+            if (services_.editText(tr("Port"), std::to_string(s.port), value, 5, true)) {
                 int port = atoi(value.c_str());
                 if (port < 1024 || port > 65535) {
-                    toast("Choose a port between 1024 and 65535");
+                    toast(tr("Choose a port between 1024 and 65535"));
                 } else if (port != s.port) {
                     s.port = uint16_t(port);
                     core_.applySettings(s);
-                    toast("Port changed. Other devices must use the same port.");
+                    toast(tr("Port changed. Other devices must use the same port."));
                 }
             }
             break;
         case RowDebugLog:
             s.debugLog = !s.debugLog;
             core_.applySettings(s);
-            toast(s.debugLog ? "Writing a log to " + util::joinPath(plat::dataDir(), "log.txt") : "Debug log off");
+            toast(s.debugLog ? util::format(tr("Writing a log to %s"), util::joinPath(plat::dataDir(), "log.txt").c_str()) : tr("Debug log off"));
             break;
         case RowTroubleshoot: showTroubleshoot(); break;
         case RowViewLog: openLog(); break;
         case RowDiscoverable:
             s.discoverable = !s.discoverable;
             core_.applySettings(s);
-            toast(s.discoverable ? "Other devices can find this Switch" : "Hidden: this Switch can still send and receive by IP");
+            toast(s.discoverable ? tr("Other devices can find this Switch") : tr("Hidden: this Switch can still send and receive by IP"));
             break;
         case RowEncryption:
             s.encryption = !s.encryption;
             core_.applySettings(s);
-            toast(s.encryption ? "Receiving over HTTPS" : "Receiving over plain HTTP");
+            toast(s.encryption ? tr("Receiving over HTTPS") : tr("Receiving over plain HTTP"));
             break;
         case RowMulticast:
-            if (services_.editText("Multicast address (default 224.0.0.167)", s.multicastGroup, value, 15, true)) {
+            if (services_.editText(tr("Multicast address (default 224.0.0.167)"), s.multicastGroup, value, 15, true)) {
                 value = util::trim(value);
                 if (value.empty()) value = ls::kMulticastGroup;
                 uint32_t addr;
                 uint32_t first = util::parseIpv4(value, addr) ? (ntohl(addr) >> 24) : 0;
                 if (first < 224 || first > 239) {
-                    toast("Use a multicast address from 224.0.0.0 to 239.255.255.255");
+                    toast(tr("Use a multicast address from 224.0.0.0 to 239.255.255.255"));
                 } else if (value != s.multicastGroup) {
                     s.multicastGroup = value;
                     core_.applySettings(s);
-                    toast("Other devices must use the same multicast address");
+                    toast(tr("Other devices must use the same multicast address"));
                 }
             }
             break;
-        case RowFingerprint: toast("Fingerprint identifies this device to others"); break;
+        case RowFingerprint: toast(tr("Fingerprint identifies this device to others")); break;
         default: break;
     }
 }
@@ -455,20 +475,20 @@ void App::chooseSaveFolder() {
     s.saveDir = browserPath_;
     core_.applySettings(s);
     browserOpen_ = false;
-    toast("Received files will be saved to " + browserPath_);
+    toast(util::format(tr("Received files will be saved to %s"), browserPath_.c_str()));
 }
 
 void App::createFolder() {
     std::string name;
-    if (!services_.editText("New folder name", "", name, 64, false)) return;
+    if (!services_.editText(tr("New folder name"), "", name, 64, false)) return;
     name = util::trim(name);
     if (name.empty() || name == "." || name == ".." || name.find_first_of("/\\:*?\"<>|") != std::string::npos) {
-        toast("That folder name is not allowed");
+        toast(tr("That folder name is not allowed"));
         return;
     }
     std::string path = util::joinPath(browserPath_, name);
     if (!util::makeDirs(path)) {
-        toast("Could not create that folder");
+        toast(tr("Could not create that folder"));
         return;
     }
     loadDirectory(path);
@@ -476,7 +496,7 @@ void App::createFolder() {
 
 void App::selectCurrentFolder() {
     if (browserPath_ == kBrowseRoot) {
-        toast("Open a folder first, or pick one from the list");
+        toast(tr("Open a folder first, or pick one from the list"));
         return;
     }
     BrowserEntry e;
@@ -494,7 +514,7 @@ void App::loadDirectory(const std::string& path) {
     browserList_ = ListView();
     DIR* dir = opendir(path.c_str());
     if (!dir) {
-        browserError_ = "Could not open this folder";
+        browserError_ = tr("Could not open this folder");
         return;
     }
     while (dirent* e = readdir(dir)) {
@@ -575,7 +595,7 @@ void App::installUpdate() {
     std::string version = updateVersion_;
     if (!services_.installUpdate(updatePath_, error)) {
         core_.log("Update failed: %s", error.c_str());
-        toast("Update failed: " + error);
+        toast(tr("Update failed: ") + error);
         updatePath_.clear();
         return;
     }
@@ -585,7 +605,7 @@ void App::installUpdate() {
     if (services_.relaunch()) {
         exit_ = true;
     } else {
-        toast("Updated to " + version + ". Restart LocalSend NX to use it.");
+        toast(util::format(tr("Updated to %s. Restart LocalSend NX to use it."), version.c_str()));
     }
 }
 
@@ -604,43 +624,43 @@ std::vector<App::Hint> App::hints() {
     std::vector<Hint> h;
     switch (context()) {
         case Ctx::UpdatePrompt:
-            h.push_back({'A', updateButton_ == 1 ? "Update" : "Not now", [this] {
+            h.push_back({'A', updateButton_ == 1 ? tr("Update") : tr("Not now"), [this] {
                              if (updateButton_ == 1) installUpdate();
                              else updatePath_.clear();
                          }});
-            h.push_back({'B', "Not now", [this] { updatePath_.clear(); }});
+            h.push_back({'B', tr("Not now"), [this] { updatePath_.clear(); }});
             break;
         case Ctx::IncomingRequest:
-            h.push_back({'A', requestButton_ == 1 ? "Accept" : "Decline", [this] { core_.decideIncoming(requestButton_ == 1); }});
-            h.push_back({'B', "Decline", [this] { core_.decideIncoming(false); }});
+            h.push_back({'A', requestButton_ == 1 ? tr("Accept") : tr("Decline"), [this] { core_.decideIncoming(requestButton_ == 1); }});
+            h.push_back({'B', tr("Decline"), [this] { core_.decideIncoming(false); }});
             break;
         case Ctx::ReceiveProgress:
             if (incoming_.state == ls::IncomingState::Receiving) {
-                h.push_back({'B', "Cancel", [this] { core_.cancelIncoming(); }});
+                h.push_back({'B', tr("Cancel"), [this] { core_.cancelIncoming(); }});
             } else {
-                h.push_back({'A', "Done", [this] { core_.closeIncoming(); }});
+                h.push_back({'A', tr("Done"), [this] { core_.closeIncoming(); }});
             }
             break;
         case Ctx::SendProgress:
             if (outgoing_.state == ls::OutgoingState::NeedPin) {
-                h.push_back({'A', "Enter PIN", [this] { pinPrompted_ = false; }});
+                h.push_back({'A', tr("Enter PIN"), [this] { pinPrompted_ = false; }});
             }
             if (transferActive()) {
-                h.push_back({'B', "Cancel", [this] { core_.cancelSend(); }});
+                h.push_back({'B', tr("Cancel"), [this] { core_.cancelSend(); }});
             } else {
                 if (outgoing_.state == ls::OutgoingState::Failed || outgoing_.state == ls::OutgoingState::Busy ||
                     outgoing_.state == ls::OutgoingState::Declined) {
-                    h.push_back({'Y', "Retry", [this] {
+                    h.push_back({'Y', tr("Retry"), [this] {
                                      ls::Device target = outgoing_.target;
                                      core_.closeOutgoing();
                                      sendTo(target);
                                  }});
                 }
-                h.push_back({'A', "Done", [this] { core_.closeOutgoing(); }});
+                h.push_back({'A', tr("Done"), [this] { core_.closeOutgoing(); }});
             }
             break;
         case Ctx::Message:
-            h.push_back({'A', "Close", [this] {
+            h.push_back({'A', tr("Close"), [this] {
                              if (!messages_.empty()) messages_.pop_front();
                              messageScroll_ = ListView();
                          }});
@@ -648,32 +668,32 @@ std::vector<App::Hint> App::hints() {
         case Ctx::Browser: {
             bool onDir = browserList_.focus < int(entries_.size()) && entries_[size_t(browserList_.focus)].dir;
             if (browserMode_ == BrowserMode::SaveFolder) {
-                if (onDir) h.push_back({'A', "Open", [this] { browserActivate(); }});
-                h.push_back({'X', "Save here", [this] { chooseSaveFolder(); }});
-                h.push_back({'Y', "New folder", [this] { createFolder(); }});
-                h.push_back({'B', "Back", [this] { browserBack(); }});
-                h.push_back({'+', "Cancel", [this] { browserOpen_ = false; }});
+                if (onDir) h.push_back({'A', tr("Open"), [this] { browserActivate(); }});
+                h.push_back({'X', tr("Save here"), [this] { chooseSaveFolder(); }});
+                h.push_back({'Y', tr("New folder"), [this] { createFolder(); }});
+                h.push_back({'B', tr("Back"), [this] { browserBack(); }});
+                h.push_back({'+', tr("Cancel"), [this] { browserOpen_ = false; }});
                 break;
             }
             if (browserMode_ == BrowserMode::Folders) {
                 if (onDir) {
-                    h.push_back({'A', "Open", [this] { browserActivate(); }});
-                    h.push_back({'Y', "Select folder", [this] {
+                    h.push_back({'A', tr("Open"), [this] { browserActivate(); }});
+                    h.push_back({'Y', tr("Select folder"), [this] {
                                      if (browserList_.focus < int(entries_.size())) browserToggle(entries_[size_t(browserList_.focus)]);
                                  }});
                 }
                 if (browserPath_ != kBrowseRoot) {
-                    h.push_back({'X', isSelected(browserPath_) ? "Unselect this folder" : "Select this folder",
+                    h.push_back({'X', isSelected(browserPath_) ? tr("Unselect this folder") : tr("Select this folder"),
                                  [this] { selectCurrentFolder(); }});
                 }
             } else if (!entries_.empty()) {
-                h.push_back({'A', onDir ? "Open" : "Select", [this] { browserActivate(); }});
+                h.push_back({'A', onDir ? tr("Open") : tr("Select"), [this] { browserActivate(); }});
                 if (onDir) {
-                    h.push_back({'Y', "Select folder", [this] {
+                    h.push_back({'Y', tr("Select folder"), [this] {
                                      if (browserList_.focus < int(entries_.size())) browserToggle(entries_[size_t(browserList_.focus)]);
                                  }});
                 }
-                h.push_back({'X', "Select all", [this] {
+                h.push_back({'X', tr("Select all"), [this] {
                                  bool all = true;
                                  for (const auto& e : entries_) {
                                      if (!e.dir && !isSelected(e.path)) all = false;
@@ -683,72 +703,72 @@ std::vector<App::Hint> App::hints() {
                                  }
                              }});
             }
-            h.push_back({'B', "Back", [this] { browserBack(); }});
-            h.push_back({'+', "Done", [this] { browserOpen_ = false; }});
+            h.push_back({'B', tr("Back"), [this] { browserBack(); }});
+            h.push_back({'+', tr("Done"), [this] { browserOpen_ = false; }});
             break;
         }
         case Ctx::Album: albumHints(h); break;
         case Ctx::History: historyHints(h); break;
         case Ctx::Share: shareHints(h); break;
-        case Ctx::WebReceive: h.push_back({'B', "Back", [this] { webReceiveOpen_ = false; }}); break;
+        case Ctx::WebReceive: h.push_back({'B', tr("Back"), [this] { webReceiveOpen_ = false; }}); break;
         case Ctx::Log:
-            h.push_back({'Y', "Reload", [this] { openLog(); }});
-            h.push_back({'B', "Back", [this] { logOpen_ = false; }});
+            h.push_back({'Y', tr("Reload"), [this] { openLog(); }});
+            h.push_back({'B', tr("Back"), [this] { logOpen_ = false; }});
             break;
         case Ctx::Editor:
             if (!selection_.empty()) {
-                h.push_back({'A', "Remove", [this] { removeSelection(size_t(editorList_.focus)); }});
-                h.push_back({'X', "Clear all", [this] {
+                h.push_back({'A', tr("Remove"), [this] { removeSelection(size_t(editorList_.focus)); }});
+                h.push_back({'X', tr("Clear all"), [this] {
                                  selection_.clear();
                                  editorOpen_ = false;
                              }});
             }
-            h.push_back({'B', "Close", [this] { editorOpen_ = false; }});
+            h.push_back({'B', tr("Close"), [this] { editorOpen_ = false; }});
             break;
         case Ctx::Tabs:
             if (tab_ == Tab::Receive) {
-                h.push_back({'Y', std::string("Quick Save: ") + quickSaveLabel(settings_.quickSave), [this] { toggleQuickSave(); }});
-                h.push_back({'X', "History", [this] { openHistory(); }});
-                h.push_back({'-', "From a browser", [this] { webReceiveOpen_ = true; }});
+                h.push_back({'Y', std::string(tr("Quick Save: ")) + quickSaveLabel(settings_.quickSave), [this] { toggleQuickSave(); }});
+                h.push_back({'X', tr("History"), [this] { openHistory(); }});
+                h.push_back({'-', tr("From a browser"), [this] { webReceiveOpen_ = true; }});
             } else if (railFocus_) {
-                h.push_back({'A', "Open", [this] { railFocus_ = false; }});
+                h.push_back({'A', tr("Open"), [this] { railFocus_ = false; }});
             } else if (tab_ == Tab::Send) {
                 int deviceIndex = sendRow_ - (selection_.empty() ? 1 : 2);
                 bool onDevice = deviceIndex >= 0 && deviceIndex < int(devices_.size());
                 if (onDevice && !marked_.empty()) {
-                    h.push_back({'A', util::format("Send to %zu", marked_.size()), [this] { sendToMarked(); }});
+                    h.push_back({'A', util::format(tr("Send to %zu"), marked_.size()), [this] { sendToMarked(); }});
                 } else {
-                    h.push_back({'A', onDevice ? "Send" : "Select", [this] { activateSendFocus(); }});
+                    h.push_back({'A', onDevice ? tr("Send") : tr("Select"), [this] { activateSendFocus(); }});
                 }
                 if (onDevice) {
                     ls::Device dev = devices_[size_t(deviceIndex)];
-                    h.push_back({'Y', isMarked(dev) ? "Unmark" : "Mark", [this, dev] { toggleMark(dev); }});
-                    h.push_back({'X', dev.favorite ? "Unfavorite" : "Favorite", [this, dev] {
+                    h.push_back({'Y', isMarked(dev) ? tr("Unmark") : tr("Mark"), [this, dev] { toggleMark(dev); }});
+                    h.push_back({'X', dev.favorite ? tr("Unfavorite") : tr("Favorite"), [this, dev] {
                                      core_.setFavorite(dev, !dev.favorite);
-                                     toast(dev.favorite ? dev.info.alias + " removed from favorites"
-                                                        : dev.info.alias + " added to favorites");
+                                     toast(dev.favorite ? util::format(tr("%s removed from favorites"), dev.info.alias.c_str())
+                                                        : util::format(tr("%s added to favorites"), dev.info.alias.c_str()));
                                  }});
                 } else if (sendRow_ == 1 && !selection_.empty()) {
-                    h.push_back({'X', "Share via link", [this] { shareSelection(); }});
+                    h.push_back({'X', tr("Share via link"), [this] { shareSelection(); }});
                 } else if (!selection_.empty()) {
-                    h.push_back({'X', "Edit selection", [this] {
+                    h.push_back({'X', tr("Edit selection"), [this] {
                                      editorOpen_ = true;
                                      editorList_ = ListView();
                                  }});
                 } else if (devices_.empty()) {
-                    h.push_back({'X', "Help", [this] { showTroubleshoot(); }});
+                    h.push_back({'X', tr("Help"), [this] { showTroubleshoot(); }});
                 }
-                h.push_back({'-', "Add by IP", [this] { addDeviceByIp(); }});
+                h.push_back({'-', tr("Add by IP"), [this] { addDeviceByIp(); }});
             } else {
-                h.push_back({'A', "Change", [this] { activateSetting(settingsList_.focus); }});
+                h.push_back({'A', tr("Change"), [this] { activateSetting(settingsList_.focus); }});
             }
             if (tab_ == Tab::Send) {
                 int deviceIndex = sendRow_ - (selection_.empty() ? 1 : 2);
                 bool onDevice = !railFocus_ && deviceIndex >= 0 && deviceIndex < int(devices_.size());
-                if (!onDevice) h.push_back({'Y', "Refresh", [this] { refreshDevices(); }});
+                if (!onDevice) h.push_back({'Y', tr("Refresh"), [this] { refreshDevices(); }});
             }
-            if (!railFocus_) h.push_back({'B', "Back", [this] { railFocus_ = true; }});
-            h.push_back({'+', "Exit", [this] { exit_ = true; }});
+            if (!railFocus_) h.push_back({'B', tr("Back"), [this] { railFocus_ = true; }});
+            h.push_back({'+', tr("Exit"), [this] { exit_ = true; }});
             break;
     }
     return h;
@@ -900,7 +920,7 @@ void App::update(const Input& in, uint64_t nowMs) {
         if (!pinPrompted_) {
             pinPrompted_ = true;
             std::string pin;
-            const char* title = outgoing_.pinRejected ? "Wrong PIN. Try again" : "The receiver requires a PIN";
+            const char* title = outgoing_.pinRejected ? tr("Wrong PIN. Try again") : tr("The receiver requires a PIN");
             if (services_.editText(title, "", pin, 32, false) && !pin.empty()) core_.submitPin(pin);
             else core_.cancelSend();
         }

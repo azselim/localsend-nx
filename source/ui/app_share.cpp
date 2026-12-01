@@ -7,7 +7,7 @@ namespace ui {
 
 void App::shareSelection() {
     if (selection_.empty()) {
-        toast("Choose files or text to share first");
+        toast(tr("Choose files or text to share first"));
         return;
     }
     std::vector<ls::SendItem> items;
@@ -51,7 +51,7 @@ void App::renderWebPanel(Canvas& c, const std::string& title, const std::string&
     std::string url = core_.webAddress();
     int qy = 92, qs = 264;
     if (url.empty()) {
-        font_.draw(c, x0, qy, "Connect to Wi-Fi first.", 22, theme::danger);
+        font_.draw(c, x0, qy, tr("Connect to Wi-Fi first."), 22, theme::danger);
         yOut = qy + 60;
         return;
     }
@@ -66,32 +66,32 @@ void App::renderWebPanel(Canvas& c, const std::string& title, const std::string&
     font_.draw(c, tx, ty, url, 32, theme::primary, true, tw);
     yOut = qy + qs + 26;
     if (settings_.encryption) {
-        font_.draw(c, tx, ty + 50, "Browsers will warn about the certificate; that's expected for local devices.", 17,
+        font_.draw(c, tx, ty + 50, tr("Browsers will warn about the certificate; that's expected for local devices."), 17,
                    theme::textFaint, false, tw);
     }
 }
 
 void App::renderShare(Canvas& c) {
     int x0 = kContentX + kMargin, w = kContentW - 2 * kMargin, y = 0;
-    renderWebPanel(c, "Share via link",
-                   "Open this address in a browser on a phone or computer on the same Wi-Fi, or scan the code. "
-                   "You choose who can download.",
+    renderWebPanel(c, tr("Share via link"),
+                   tr("Open this address in a browser on a phone or computer on the same Wi-Fi, or scan the code. "
+                   "You choose who can download."),
                    y);
-    std::string what = util::format("%zu file%s  \xC2\xB7  %s", share_.fileCount, share_.fileCount == 1 ? "" : "s",
+    std::string what = util::format(share_.fileCount == 1 ? tr("%zu file  \xC2\xB7  %s") : tr("%zu files  \xC2\xB7  %s"), share_.fileCount,
                                     util::formatSize(share_.totalBytes).c_str());
-    font_.draw(c, x0, y, "Sharing " + what, 22, theme::text, true);
+    font_.draw(c, x0, y, util::format(tr("Sharing %s"), what.c_str()), 22, theme::text, true);
     y += 44;
     if (share_.visitors.empty()) {
-        font_.draw(c, x0, y, "Nobody has opened the link yet.", 20, theme::textFaint);
+        font_.draw(c, x0, y, tr("Nobody has opened the link yet."), 20, theme::textFaint);
     }
     for (const auto& v : share_.visitors) {
         if (y > kContentH - 50) break;
         c.fillRoundRect(x0, y, w, 46, 12, theme::surface);
         drawIcon(c, Icon::Web, float(x0 + 26), float(y + 23), 26, theme::primary);
         font_.draw(c, x0 + 52, y + 23 - font_.lineHeight(20) / 2, v.ip, 20, theme::text);
-        std::string status = v.state == ls::VisitorState::Pending ? "Waiting for you"
-                           : v.state == ls::VisitorState::Denied  ? "Not allowed"
-                                                                  : util::format("Allowed  \xC2\xB7  %d download%s", v.downloads, v.downloads == 1 ? "" : "s");
+        std::string status = v.state == ls::VisitorState::Pending ? tr("Waiting for you")
+                           : v.state == ls::VisitorState::Denied  ? tr("Not allowed")
+                                                                  : util::format(v.downloads == 1 ? tr("Allowed  \xC2\xB7  %d download") : tr("Allowed  \xC2\xB7  %d downloads"), v.downloads);
         font_.drawRight(c, x0 + w - 20, y + 23 - font_.lineHeight(18) / 2, status, 18,
                         v.state == ls::VisitorState::Denied ? theme::danger : theme::textDim);
         y += 54;
@@ -106,14 +106,14 @@ void App::renderShare(Canvas& c) {
     int cx = dx + dw / 2;
     c.fillCircle(float(cx), float(dy + 62), 34, theme::primaryContainer);
     drawIcon(c, Icon::Web, float(cx), float(dy + 62), 40, theme::onPrimaryContainer);
-    font_.drawCentered(c, cx, dy + 110, "Allow " + ip + "?", 28, theme::text, true, dw - 60);
-    font_.drawCentered(c, cx, dy + 152, "A browser wants to see and download the shared files.", 19, theme::textDim, false, dw - 60);
+    font_.drawCentered(c, cx, dy + 110, util::format(tr("Allow %s?"), ip.c_str()), 28, theme::text, true, dw - 60);
+    font_.drawCentered(c, cx, dy + 152, tr("A browser wants to see and download the shared files."), 19, theme::textDim, false, dw - 60);
     int bw = 200, bh = 56, by = dy + dh - bh - 26;
     int denyX = cx - bw - 12, allowX = cx + 12;
     c.fillRoundRect(denyX, by, bw, bh, 28, theme::surfaceHigh);
-    font_.drawCentered(c, denyX + bw / 2, by + bh / 2 - font_.lineHeight(22) / 2, "Deny", 22, theme::text);
+    font_.drawCentered(c, denyX + bw / 2, by + bh / 2 - font_.lineHeight(22) / 2, tr("Deny"), 22, theme::text);
     c.fillRoundRect(allowX, by, bw, bh, 28, theme::primary);
-    font_.drawCentered(c, allowX + bw / 2, by + bh / 2 - font_.lineHeight(22) / 2, "Allow", 22, theme::onPrimary, true);
+    font_.drawCentered(c, allowX + bw / 2, by + bh / 2 - font_.lineHeight(22) / 2, tr("Allow"), 22, theme::onPrimary, true);
     drawFocusRing(c, visitorButton_ == 0 ? denyX : allowX, by, bw, bh, 28);
     hit(Rect{denyX, by, bw, bh}, [this, ip] { core_.decideVisitor(ip, false); });
     hit(Rect{allowX, by, bw, bh}, [this, ip] { core_.decideVisitor(ip, true); });
@@ -121,21 +121,21 @@ void App::renderShare(Canvas& c) {
 
 void App::renderWebReceive(Canvas& c) {
     int x0 = kContentX + kMargin, y = 0;
-    renderWebPanel(c, "Receive from a browser",
-                   "Open this address in a browser on a phone or computer on the same Wi-Fi, or scan the code, "
-                   "then choose files. You accept them like any other transfer.",
+    renderWebPanel(c, tr("Receive from a browser"),
+                   tr("Open this address in a browser on a phone or computer on the same Wi-Fi, or scan the code, "
+                   "then choose files. You accept them like any other transfer."),
                    y);
-    font_.draw(c, x0, y, "Works with any browser, no app needed.", 20, theme::textFaint);
+    font_.draw(c, x0, y, tr("Works with any browser, no app needed."), 20, theme::textFaint);
 }
 
 void App::shareHints(std::vector<Hint>& h) {
     if (const ls::ShareVisitor* v = pendingVisitor()) {
         std::string ip = v->ip;
-        h.push_back({'A', visitorButton_ == 0 ? "Deny" : "Allow", [this, ip] { core_.decideVisitor(ip, visitorButton_ != 0); }});
-        h.push_back({'B', "Deny", [this, ip] { core_.decideVisitor(ip, false); }});
+        h.push_back({'A', visitorButton_ == 0 ? tr("Deny") : tr("Allow"), [this, ip] { core_.decideVisitor(ip, visitorButton_ != 0); }});
+        h.push_back({'B', tr("Deny"), [this, ip] { core_.decideVisitor(ip, false); }});
         return;
     }
-    h.push_back({'B', "Stop sharing", [this] { core_.stopShare(); }});
+    h.push_back({'B', tr("Stop sharing"), [this] { core_.stopShare(); }});
 }
 
 } // namespace ui

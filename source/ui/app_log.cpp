@@ -25,8 +25,8 @@ void App::renderLog(Canvas& c) {
     c.fillRect(kContentX, 0, kContentW, kContentH, theme::bg);
     hit(Rect{0, 0, kScreenW, kContentH}, nullptr);
     int x0 = kContentX + kMargin, w = kContentW - 2 * kMargin;
-    font_.draw(c, x0, 22, "Log", 32, theme::text, true);
-    font_.drawRight(c, x0 + w, 30, util::format("Last %zu events", logLines_.size()), 20, theme::textFaint);
+    font_.draw(c, x0, 22, tr("Log"), 32, theme::text, true);
+    font_.drawRight(c, x0 + w, 30, util::format(tr("Last %zu events"), logLines_.size()), 20, theme::textFaint);
     int listY = 84, listH = kContentH - listY - 10, lh = font_.lineHeight(kLogFont);
     c.fillRoundRect(x0, listY, w, listH, 14, theme::surface);
     logScroll_.layout(int(logWrapped_.size()), lh, listH - 24);

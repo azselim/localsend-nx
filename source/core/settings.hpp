@@ -35,6 +35,7 @@ struct Settings {
     // When off, this device does not announce itself or answer discovery, but can still send.
     bool discoverable = true;
     std::string multicastGroup = "224.0.0.167";
+    std::string language = "system";  // a code from romfs:/lang, or "system"
     std::vector<FavoriteDevice> favorites;
 
     bool load(const std::string& path);
