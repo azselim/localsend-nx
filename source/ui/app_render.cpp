@@ -28,6 +28,7 @@ void App::renderLogo(Canvas& c, int cx, int cy, int size) {
 void App::render(Canvas& c) {
     hits_.clear();
     scrollAreas_.clear();
+    if (iconThumbs_) iconThumbs_->beginFrame();
     c.clear(theme::bg);
 
     renderRail(c);
@@ -639,7 +640,8 @@ void App::renderBrowser(Canvas& c) {
         // Folder modes still list files for context, but they cannot be picked.
         bool disabled = folderMode && !e.dir;
         if (e.dir) drawIcon(c, Icon::Folder, float(x0 + 30), float(y + h / 2), 32, theme::primary);
-        else drawIcon(c, fileIcon(util::mimeType(e.name)), float(x0 + 30), float(y + h / 2), 30, disabled ? theme::textFaint : theme::textDim);
+        else if (disabled) drawIcon(c, fileIcon(util::mimeType(e.name)), float(x0 + 30), float(y + h / 2), 30, theme::textFaint);
+        else drawFileThumb(c, e.path, fileIcon(util::mimeType(e.name)), x0 + 30, y + h / 2, theme::textDim);
         font_.draw(c, x0 + 62, y + h / 2 - font_.lineHeight(21) / 2, e.name, 21, disabled ? theme::textFaint : theme::text, false, w - 300);
         int index = int(i);
         if (disabled) {
@@ -669,6 +671,18 @@ void App::renderBrowser(Canvas& c) {
     c.popClip();
 }
 
+void App::drawFileThumb(Canvas& c, const std::string& path, Icon icon, int cx, int cy, Color color) {
+    std::string ext = util::toLower(util::extension(path));
+    if (!path.empty() && (ext == "jpg" || ext == "jpeg" || ext == "png")) {
+        if (!iconThumbs_) iconThumbs_ = std::make_unique<ThumbnailCache>(44, 44, 48);
+        if (const Image* img = iconThumbs_->get(path)) {
+            c.drawImage(*img, cx - img->w / 2, cy - img->h / 2);
+            return;
+        }
+    }
+    drawIcon(c, icon, float(cx), float(cy), 30, color);
+}
+
 void App::renderEditor(Canvas& c) {
     c.fillRect(0, 0, kRailW, kContentH, theme::scrim);
     c.fillRect(kContentX, 0, kContentW, kContentH, theme::bg);
@@ -692,7 +706,8 @@ void App::renderEditor(Canvas& c) {
         c.fillRoundRect(x0, y, w, h, 12, focused ? theme::surfaceHigh : theme::surface);
         if (focused) drawFocusRing(c, x0, y, w, h, 12);
         Icon icon = s.item.isText ? Icon::Text : (s.dir ? Icon::Folder : fileIcon(util::mimeType(s.label)));
-        drawIcon(c, icon, float(x0 + 32), float(y + h / 2), 30, s.dir ? theme::primary : theme::textDim);
+        if (s.item.isText || s.dir) drawIcon(c, icon, float(x0 + 32), float(y + h / 2), 30, s.dir ? theme::primary : theme::textDim);
+        else drawFileThumb(c, s.item.path, icon, x0 + 32, y + h / 2, theme::textDim);
         font_.draw(c, x0 + 64, y + h / 2 - font_.lineHeight(21) / 2, s.label, 21, theme::text, false, w - 260);
         std::string size = s.dir ? "Folder" : util::formatSize(s.size);
         font_.drawRight(c, x0 + w - 70, y + h / 2 - font_.lineHeight(18) / 2, size, 18, theme::textFaint);

@@ -187,7 +187,10 @@ int main(int argc, char** argv) {
 
     app.openBrowser(getenv("LSNX_BROWSE") ? getenv("LSNX_BROWSE") : "/tmp");
     press(app, ui::BtnDown);
-    frame(app);
+    for (int i = 0; i < 10; i++) {
+        frame(app);
+        plat::sleepMs(20);
+    }
     savePng(outDir + "/4-browser.png");
     press(app, ui::BtnPlus);
 

@@ -98,7 +98,8 @@ void App::renderHistory(Canvas& c) {
         c.fillRoundRect(x0, y, w, h, 14, focused ? theme::surfaceHigh : theme::surface);
         if (focused) drawFocusRing(c, x0, y, w, h, 14);
         Icon icon = e.message ? Icon::Text : fileIcon(util::mimeType(e.fileName));
-        drawIcon(c, icon, float(x0 + 34), float(y + h / 2), 30, exists ? theme::primary : theme::textFaint);
+        if (exists && !e.message) drawFileThumb(c, e.path, icon, x0 + 34, y + h / 2, theme::primary);
+        else drawIcon(c, icon, float(x0 + 34), float(y + h / 2), 30, exists ? theme::primary : theme::textFaint);
         std::string title = e.message ? "\xE2\x80\x9C" + util::utf8Truncate(util::split(e.text, '\n').front(), 80) + "\xE2\x80\x9D"
                                       : e.fileName;
         font_.draw(c, x0 + 68, y + 8, title, 21, exists ? theme::text : theme::textDim, false, w - 330);

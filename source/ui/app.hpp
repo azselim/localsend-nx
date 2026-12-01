@@ -12,6 +12,7 @@
 #include "gfx.hpp"
 #include "input.hpp"
 #include "thumbs.hpp"
+#include "widgets.hpp"
 
 #ifndef APP_VERSION_STRING
 #define APP_VERSION_STRING "dev"
@@ -256,6 +257,9 @@ private:
     int albumFocus_ = 0;
     ListView albumScroll_;  // scroll position in pixels
     std::unique_ptr<ThumbnailCache> thumbs_;
+    std::unique_ptr<ThumbnailCache> iconThumbs_;
+    // A small preview for images, the icon otherwise.
+    void drawFileThumb(Canvas& c, const std::string& path, Icon icon, int cx, int cy, Color color);
 
     // History of received files and messages
     void openHistory();
