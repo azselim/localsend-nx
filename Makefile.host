@@ -1,0 +1,42 @@
+# Desktop build of the core and UI, used for testing without a Switch.
+#   make -f Makefile.host          builds build-host/localsend-cli and build-host/localsend-ui
+
+CXX      ?= c++
+CC       ?= cc
+BREW     ?= $(shell brew --prefix 2>/dev/null || echo /usr/local)
+OUT      := build-host
+MBEDTLS  := $(OUT)/mbedtls/libmbedtls_lsnx.a
+
+CXXFLAGS := -std=c++20 -g -O1 -Wall -Wextra -Wno-unused-parameter \
+	-Isource/core -Isource/ui -Ithird_party/mbedtls/include -Ithird_party/config \
+	-DMBEDTLS_USER_CONFIG_FILE='"lsnx_mbedtls_config.h"' \
+	-I$(BREW)/include/freetype2 -I$(BREW)/include
+LDFLAGS  := -L$(BREW)/lib
+
+CORE_SRC := $(wildcard source/core/*.cpp) source/host/platform_host.cpp
+UI_SRC   := $(wildcard source/ui/*.cpp)
+CORE_OBJ := $(patsubst %.cpp,$(OUT)/obj/%.o,$(CORE_SRC))
+UI_OBJ   := $(patsubst %.cpp,$(OUT)/obj/%.o,$(UI_SRC))
+
+all: $(OUT)/localsend-cli $(OUT)/localsend-ui
+
+$(MBEDTLS):
+	@sh scripts/fetch-mbedtls.sh
+	@$(MAKE) --no-print-directory -f third_party/mbedtls.mk OUT=$(OUT)/mbedtls CC="$(CC)" AR=ar EXTRA_CFLAGS="-g"
+
+$(OUT)/obj/%.o: %.cpp $(MBEDTLS)
+	@mkdir -p $(dir $@)
+	$(CXX) $(CXXFLAGS) -MMD -c $< -o $@
+
+$(OUT)/localsend-cli: $(CORE_OBJ) $(OUT)/obj/tests/host/cli.o $(MBEDTLS)
+	$(CXX) -o $@ $^ $(LDFLAGS)
+
+$(OUT)/localsend-ui: $(CORE_OBJ) $(UI_OBJ) $(OUT)/obj/tests/host/ui_host.o $(MBEDTLS)
+	$(CXX) -o $@ $^ $(LDFLAGS) -lfreetype -lpng -lz
+
+clean:
+	rm -rf $(OUT)
+
+-include $(shell find $(OUT)/obj -name '*.d' 2>/dev/null)
+
+.PHONY: all clean
