@@ -194,6 +194,24 @@ int main(int argc, char** argv) {
     savePng(outDir + "/4c-save-folder.png");
     press(app, ui::BtnPlus);
 
+    if (getenv("LSNX_ALBUM")) {
+        app.openAlbum();
+        for (int i = 0; i < 30; i++) {
+            frame(app);
+            plat::sleepMs(20);
+        }
+        press(app, ui::BtnA);
+        press(app, ui::BtnDown);
+        press(app, ui::BtnRight);
+        press(app, ui::BtnY);
+        for (int i = 0; i < 10; i++) {
+            frame(app);
+            plat::sleepMs(20);
+        }
+        savePng(outDir + "/4d-album.png");
+        press(app, ui::BtnPlus);
+    }
+
     app.setTab(ui::App::Tab::Settings);
     press(app, ui::BtnDown);
     press(app, ui::BtnLeft);

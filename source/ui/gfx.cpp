@@ -4,6 +4,9 @@
 #include <cmath>
 #include <cstring>
 #include <png.h>
+#include <turbojpeg.h>
+
+#include "util.hpp"
 
 namespace ui {
 
@@ -49,6 +52,54 @@ bool Image::loadPngMemory(const void* data, size_t size) {
     w = int(image.width);
     h = int(image.height);
     return true;
+}
+
+bool Image::loadThumbnail(const std::string& path, int tw, int th) {
+    Image full;
+    std::string ext = util::toLower(util::extension(path));
+    if (ext == "png") {
+        if (!full.loadPng(path)) return false;
+    } else {
+        std::string data;
+        if (!util::readFile(path, data)) return false;
+        tjhandle tj = tjInitDecompress();
+        if (!tj) return false;
+        int jw = 0, jh = 0, subsamp = 0, colorspace = 0;
+        auto* buf = reinterpret_cast<const unsigned char*>(data.data());
+        bool ok = tjDecompressHeader3(tj, buf, (unsigned long)data.size(), &jw, &jh, &subsamp, &colorspace) == 0;
+        if (ok) {
+            // Smallest DCT scaling that still covers the thumbnail, which skips most of the decoding work.
+            int count = 0;
+            tjscalingfactor* factors = tjGetScalingFactors(&count);
+            int bestW = jw, bestH = jh;
+            for (int i = 0; i < count; i++) {
+                int sw = TJSCALED(jw, factors[i]), sh = TJSCALED(jh, factors[i]);
+                if (sw >= tw && sh >= th && sw * sh < bestW * bestH) bestW = sw, bestH = sh;
+            }
+            full.w = bestW;
+            full.h = bestH;
+            full.px.assign(size_t(bestW) * bestH, 0);
+            ok = tjDecompress2(tj, buf, (unsigned long)data.size(), reinterpret_cast<unsigned char*>(full.px.data()), bestW,
+                               bestW * 4, bestH, TJPF_RGBA, TJFLAG_FASTDCT | TJFLAG_FASTUPSAMPLE) == 0;
+        }
+        tjDestroy(tj);
+        if (!ok) return false;
+    }
+    if (full.empty()) return false;
+    // Center crop to the thumbnail's aspect ratio.
+    int cw = full.w, ch = full.h;
+    if (int64_t(full.w) * th > int64_t(full.h) * tw) cw = int(int64_t(full.h) * tw / th);
+    else ch = int(int64_t(full.w) * th / tw);
+    Image crop;
+    crop.w = std::max(1, cw);
+    crop.h = std::max(1, ch);
+    crop.px.resize(size_t(crop.w) * crop.h);
+    int ox = (full.w - crop.w) / 2, oy = (full.h - crop.h) / 2;
+    for (int y = 0; y < crop.h; y++) {
+        memcpy(&crop.px[size_t(y) * crop.w], &full.px[size_t(y + oy) * full.w + ox], size_t(crop.w) * 4);
+    }
+    *this = crop.scaled(tw, th);
+    return !empty();
 }
 
 Image Image::scaled(int nw, int nh) const {

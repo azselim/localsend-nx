@@ -7,13 +7,6 @@
 
 namespace ui {
 
-static constexpr int kRailW = 248;
-static constexpr int kHintH = 56;
-static constexpr int kContentX = kRailW;
-static constexpr int kContentW = kScreenW - kRailW;
-static constexpr int kContentH = kScreenH - kHintH;
-static constexpr int kMargin = 40;
-
 void App::hit(Rect r, std::function<void()> action) {
     hits_.push_back({r, std::move(action)});
 }
@@ -52,6 +45,7 @@ void App::render(Canvas& c) {
         case Ctx::SendProgress: renderProgress(c, false); break;
         case Ctx::Message: renderMessage(c); break;
         case Ctx::Browser: renderBrowser(c); break;
+        case Ctx::Album: renderAlbum(c); break;
         case Ctx::Editor: renderEditor(c); break;
         case Ctx::UpdatePrompt:
             if (incoming_.state != ls::IncomingState::Idle) renderProgress(c, true);

@@ -32,7 +32,7 @@ $(OUT)/localsend-cli: $(CORE_OBJ) $(OUT)/obj/tests/host/cli.o $(MBEDTLS)
 	$(CXX) -o $@ $^ $(LDFLAGS)
 
 $(OUT)/localsend-ui: $(CORE_OBJ) $(UI_OBJ) $(OUT)/obj/tests/host/ui_host.o $(MBEDTLS)
-	$(CXX) -o $@ $^ $(LDFLAGS) -lfreetype -lpng -lz
+	$(CXX) -o $@ $^ $(LDFLAGS) -lfreetype -lpng -lturbojpeg -lz
 
 clean:
 	rm -rf $(OUT)

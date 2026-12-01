@@ -131,6 +131,7 @@ App::Ctx App::context() const {
     if (outgoing_.state != ls::OutgoingState::Idle) return Ctx::SendProgress;
     if (!messages_.empty()) return Ctx::Message;
     if (browserOpen_) return Ctx::Browser;
+    if (albumOpen_) return Ctx::Album;
     if (editorOpen_) return Ctx::Editor;
     return Ctx::Tabs;
 }
@@ -231,7 +232,7 @@ void App::activateSendFocus() {
         if (sendCol_ == 0) openBrowser(lastBrowserPath_);
         else if (sendCol_ == 1) openBrowser(lastBrowserPath_, BrowserMode::Folders);
         else if (sendCol_ == 2) enterText();
-        else openBrowser(util::isDirectory(kAlbumPath) ? kAlbumPath : kBrowseRoot);
+        else openAlbum();
     } else if (hasSelection && sendRow_ == 1) {
         editorOpen_ = true;
         editorList_ = ListView();
@@ -546,6 +547,7 @@ std::vector<App::Hint> App::hints() {
             h.push_back({'+', "Done", [this] { browserOpen_ = false; }});
             break;
         }
+        case Ctx::Album: albumHints(h); break;
         case Ctx::Editor:
             if (!selection_.empty()) {
                 h.push_back({'A', "Remove", [this] { removeSelection(size_t(editorList_.focus)); }});
@@ -616,6 +618,12 @@ void App::navigate(const Input& in) {
             if (in.down & (BtnR | BtnZR)) browserList_.move(8);
             if (in.down & BtnLeft) browserBack();
             if (in.scroll != 0) browserList_.scroll = std::max(0, std::min(browserList_.maxScroll(), browserList_.scroll + int(in.scroll * 16)));
+            break;
+        case Ctx::Album:
+            if (dx || dy) albumMove(dx, dy);
+            if (in.down & (BtnL | BtnZL)) albumMove(0, -3);
+            if (in.down & (BtnR | BtnZR)) albumMove(0, 3);
+            if (in.scroll != 0) albumScroll_.scroll = std::max(0, std::min(albumScroll_.maxScroll(), albumScroll_.scroll + int(in.scroll * 16)));
             break;
         case Ctx::Editor:
             if (dy) editorList_.move(dy);

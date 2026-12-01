@@ -33,7 +33,7 @@ INCLUDES := -Isource/core -Isource/ui -Ithird_party/mbedtls/include -Ithird_part
 CXXFLAGS := -g -O2 -ffunction-sections -fdata-sections $(ARCH) $(DEFINES) $(INCLUDES) \
 	-std=gnu++20 -Wall -Wextra -Wno-unused-parameter
 LDFLAGS  := -specs=$(LIBNX)/switch.specs -g $(ARCH) -Wl,--gc-sections -Wl,-Map,$(OUT)/$(TARGET).map
-LIBS     := -L$(PORTLIBS)/lib -L$(LIBNX)/lib $(MBEDTLS) -lfreetype -lpng -lbz2 -lz -lnx
+LIBS     := -L$(PORTLIBS)/lib -L$(LIBNX)/lib $(MBEDTLS) -lfreetype -lpng -lturbojpeg -lbz2 -lz -lnx
 
 SRC := $(wildcard source/core/*.cpp) $(wildcard source/ui/*.cpp) $(wildcard source/switch/*.cpp)
 OBJ := $(patsubst %.cpp,$(OUT)/obj/%.o,$(SRC))

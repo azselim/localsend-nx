@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <deque>
 #include <functional>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -10,6 +11,7 @@
 #include "font.hpp"
 #include "gfx.hpp"
 #include "input.hpp"
+#include "thumbs.hpp"
 
 #ifndef APP_VERSION_STRING
 #define APP_VERSION_STRING "dev"
@@ -22,6 +24,12 @@ constexpr const char* kAppTitle = "LocalSend NX";
 
 constexpr int kScreenW = 1280;
 constexpr int kScreenH = 720;
+constexpr int kRailW = 248;
+constexpr int kHintH = 56;
+constexpr int kContentX = kRailW;
+constexpr int kContentW = kScreenW - kRailW;
+constexpr int kContentH = kScreenH - kHintH;
+constexpr int kMargin = 40;
 
 class App {
 public:
@@ -41,11 +49,12 @@ public:
     // Used by the desktop preview to stage screens.
     void setTab(Tab t) { tab_ = t; }
     void openBrowser(const std::string& path, BrowserMode mode = BrowserMode::Files);
+    void openAlbum();
     void addSelection(const ls::SendItem& item);
     void setNow(uint64_t nowMs) { now_ = nowMs; }
 
 private:
-    enum class Ctx { Tabs, IncomingRequest, ReceiveProgress, SendProgress, Message, Browser, Editor, UpdatePrompt };
+    enum class Ctx { Tabs, IncomingRequest, ReceiveProgress, SendProgress, Message, Browser, Album, Editor, UpdatePrompt };
 
     struct Hint {
         char button;
@@ -81,6 +90,22 @@ private:
         std::string path;
         bool dir = false;
         uint64_t size = 0;
+    };
+
+    struct AlbumItem {
+        std::string path;
+        int64_t stamp = 0;  // YYYYMMDDhhmmss
+        int day = 0;        // YYYYMMDD
+        bool video = false;
+    };
+
+    // A date header (count == 0) or a row of up to kAlbumCols tiles.
+    struct AlbumRow {
+        int day = 0;
+        int first = 0;
+        int count = 0;
+        int y = 0;
+        int h = 0;
     };
 
     struct SelectionInfo {
@@ -129,6 +154,7 @@ private:
     void renderMessage(Canvas& c);
     void renderBrowser(Canvas& c);
     void renderEditor(Canvas& c);
+    void renderAlbum(Canvas& c);
     void renderUpdatePrompt(Canvas& c);
     void renderHintBar(Canvas& c, const std::vector<Hint>& hints);
     void renderToast(Canvas& c);
@@ -201,6 +227,22 @@ private:
     std::vector<BrowserEntry> entries_;
     ListView browserList_;
     std::string browserError_;
+
+    // Album explorer, limited to the console's Album folder.
+    void loadAlbum();
+    int albumRowOf(int index) const;
+    void albumMove(int dx, int dy);
+    void albumReveal();
+    void albumToggle(int index);
+    void albumToggleDay(int day);
+    bool albumDaySelected(int day) const;
+    void albumHints(std::vector<Hint>& h);
+    bool albumOpen_ = false;
+    std::vector<AlbumItem> album_;
+    std::vector<AlbumRow> albumRows_;
+    int albumFocus_ = 0;
+    ListView albumScroll_;  // scroll position in pixels
+    std::unique_ptr<ThumbnailCache> thumbs_;
 
     // Selection editor
     bool editorOpen_ = false;
