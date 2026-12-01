@@ -27,4 +27,4 @@
 
 ## Known issues
 
-- Crash in one of the launch modes (album applet vs. title override), under investigation.
+- Crashes when launched in application mode (through a game, or as an NSP forwarder from sphaira). Launching from the Album (applet mode) works.
