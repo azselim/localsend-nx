@@ -221,9 +221,17 @@ void Core::registerLoop() {
                 if (https) info.fingerprint = res.peerFingerprint;
                 addDevice(info, job.ip);
                 ok = true;
+                if (job.manual) {
+                    std::lock_guard<std::mutex> lock(mutex_);
+                    notices_.push_back("Found " + info.alias);
+                }
             } else if (!res.transportOk && !job.tryBoth) {
                 log("Register with %s failed: %s", job.ip.c_str(), res.error.c_str());
             }
+        }
+        if (!ok && job.manual) {
+            std::lock_guard<std::mutex> lock(mutex_);
+            notices_.push_back(util::format("No LocalSend device answered at %s:%u", job.ip.c_str(), unsigned(job.port)));
         }
         if (!ok && job.fromAnnouncement) {
             // Fall back to answering over multicast.
@@ -231,6 +239,25 @@ void Core::registerLoop() {
             udpReplyPending_ = true;
         }
     }
+}
+
+void Core::addDeviceByAddress(const std::string& ip, uint16_t port) {
+    RegisterJob job;
+    job.ip = ip;
+    job.port = port;
+    job.tryBoth = true;
+    job.manual = true;
+    std::lock_guard<std::mutex> lock(mutex_);
+    // Ahead of any subnet scan jobs.
+    registerJobs_.push_front(job);
+}
+
+bool Core::popNotice(std::string& out) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    if (notices_.empty()) return false;
+    out = notices_.front();
+    notices_.pop_front();
+    return true;
 }
 
 void Core::scanSubnet() {

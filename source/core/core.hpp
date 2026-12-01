@@ -91,6 +91,7 @@ struct SendItem {
 struct ReceivedMessage {
     std::string alias;
     std::string text;
+    std::string title;  // set for app notes such as help text, empty for received messages
 };
 
 // A received file or text message, newest first in Core::history().
@@ -134,6 +135,10 @@ public:
     // Probes every host of the local subnet, for networks without multicast.
     void scanSubnet();
     bool scanning() const { return scanning_.load(); }
+    // Looks for a LocalSend device at a typed address, trying HTTPS and then HTTP.
+    void addDeviceByAddress(const std::string& ip, uint16_t port);
+    // Short status messages for the user, such as the result of addDeviceByAddress.
+    bool popNotice(std::string& out);
 
     Incoming incoming() const;
     void decideIncoming(bool accept);
@@ -162,6 +167,7 @@ private:
         bool tryBoth = false;
         std::string fingerprint;
         bool fromAnnouncement = false;
+        bool manual = false;  // added by the user, who gets told whether it worked
     };
 
     void addDevice(const DeviceInfo& info, const std::string& ip);
@@ -228,6 +234,7 @@ private:
     Incoming incoming_;
     int decision_ = 0;
     std::deque<ReceivedMessage> messages_;
+    std::deque<std::string> notices_;
 
     // Discovery
     plat::Thread discoveryThread_;

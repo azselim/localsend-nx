@@ -127,6 +127,8 @@ private:
     static const char* quickSaveLabel(ls::QuickSave mode);
     void refreshDevices();
     void enterText();
+    void addDeviceByIp();
+    void showTroubleshoot();
     void sendTo(const ls::Device& device);
     void activateSendFocus();
     void activateSetting(int row);

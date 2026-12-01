@@ -112,6 +112,8 @@ void App::refreshSnapshots() {
     self_ = core_.self();
     ls::ReceivedMessage m;
     while (core_.popMessage(m)) messages_.push_back(m);
+    std::string notice;
+    while (core_.popNotice(notice)) toast(notice);
     if (incoming_.state == ls::IncomingState::Pending && incoming_.revision != requestRevision_) {
         requestRevision_ = incoming_.revision;
         requestButton_ = 1;
@@ -172,6 +174,46 @@ const char* App::quickSaveLabel(ls::QuickSave mode) {
         case ls::QuickSave::On: return "On";
     }
     return "Off";
+}
+
+void App::addDeviceByIp() {
+    std::string value;
+    if (!services_.editText("IP address of the other device", "", value, 21, true)) return;
+    value = util::trim(value);
+    if (value.empty()) return;
+    std::string ip = value;
+    uint16_t port = ls::kDefaultPort;
+    size_t colon = value.find(':');
+    if (colon != std::string::npos) {
+        ip = value.substr(0, colon);
+        int p = atoi(value.c_str() + colon + 1);
+        if (p > 0 && p < 65536) port = uint16_t(p);
+    }
+    uint32_t addr;
+    if (!util::parseIpv4(ip, addr)) {
+        toast("That is not an IP address, like 192.168.1.20");
+        return;
+    }
+    core_.addDeviceByAddress(ip, port);
+    toast("Looking for a device at " + ip + "...");
+}
+
+void App::showTroubleshoot() {
+    std::string self = network_.ip.empty() ? "not connected" : network_.ip + ", port " + std::to_string(settings_.port);
+    ls::ReceivedMessage m;
+    m.title = "Can't find a device?";
+    m.text =
+        "\xE2\x80\xA2 Both devices must be on the same Wi-Fi network. Guest networks and routers with \"AP isolation\" "
+        "or \"client isolation\" keep devices from seeing each other.\n"
+        "\xE2\x80\xA2 Open LocalSend on the other device and keep it on screen while you search.\n"
+        "\xE2\x80\xA2 Refresh asks nearby devices to answer and also checks every address on the network, "
+        "for networks that block discovery messages (common with phone hotspots).\n"
+        "\xE2\x80\xA2 Still nothing? Press \xE2\x88\x92 on the Send tab and type the other device's IP address. "
+        "LocalSend shows it on its Receive page or in its settings.\n"
+        "\xE2\x80\xA2 On a computer, allow LocalSend through the firewall (TCP and UDP port 53317).\n"
+        "\xE2\x80\xA2 Both devices must use the same port. This Switch: " + self + ".";
+    messages_.push_back(m);
+    messageScroll_ = ListView();
 }
 
 void App::enterText() {
@@ -245,7 +287,7 @@ void App::activateSendFocus() {
 
 // Order must match the rows in App::renderSettingsTab.
 enum SettingsRow {
-    RowAlias, RowQuickSave, RowRequirePin, RowPin, RowSaveDir, RowSaveSubfolder, RowPort, RowDebugLog,
+    RowAlias, RowQuickSave, RowRequirePin, RowPin, RowSaveDir, RowSaveSubfolder, RowPort, RowDebugLog, RowTroubleshoot,
     RowDevice, RowIp, RowFingerprint, RowVersion, RowCount
 };
 
@@ -300,6 +342,7 @@ void App::activateSetting(int row) {
             core_.applySettings(s);
             toast(s.debugLog ? "Writing a log to " + util::joinPath(plat::dataDir(), "log.txt") : "Debug log off");
             break;
+        case RowTroubleshoot: showTroubleshoot(); break;
         case RowFingerprint: toast("Fingerprint identifies this device to others"); break;
         default: break;
     }
@@ -582,7 +625,10 @@ std::vector<App::Hint> App::hints() {
                                      editorOpen_ = true;
                                      editorList_ = ListView();
                                  }});
+                } else if (devices_.empty()) {
+                    h.push_back({'X', "Help", [this] { showTroubleshoot(); }});
                 }
+                h.push_back({'-', "Add by IP", [this] { addDeviceByIp(); }});
             } else {
                 h.push_back({'A', "Change", [this] { activateSetting(settingsList_.focus); }});
             }

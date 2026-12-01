@@ -245,6 +245,11 @@ void App::renderSendTab(Canvas& c) {
     drawIcon(c, Icon::Refresh, float(bx + 22), float(y + 14), 22, theme::primary, spin);
     font_.draw(c, bx + 40, y + 14 - font_.lineHeight(18) / 2, "Refresh", 18, theme::text);
     hit(Rect{bx, y - 4, bw, 36}, [this] { refreshDevices(); });
+    int aw = font_.measure("Add by IP", 18) + 60, ax = bx - aw - 12;
+    c.fillRoundRect(ax, y - 4, aw, 36, 18, theme::surface);
+    drawButtonGlyph(c, font_, ax + 22, y + 14, '-', 22);
+    font_.draw(c, ax + 42, y + 14 - font_.lineHeight(18) / 2, "Add by IP", 18, theme::text);
+    hit(Rect{ax, y - 4, aw, 36}, [this] { addDeviceByIp(); });
 
     int listY = y + 44, listH = kContentH - listY - 12;
     int rowH = 92;
@@ -256,7 +261,7 @@ void App::renderSendTab(Canvas& c) {
         int cy = listY + 40;
         font_.drawCentered(c, x0 + w / 2, cy, "No devices found yet", 24, theme::text);
         auto lines = font_.wrap("Open LocalSend on the other device and make sure both are on the same Wi-Fi network. "
-                                "Press Y to search again if nothing shows up.",
+                                "Press Y to search again, X for help, or \xE2\x88\x92 to add a device by its IP address.",
                                 19, w - 160);
         for (size_t i = 0; i < lines.size(); i++) {
             font_.drawCentered(c, x0 + w / 2, cy + 44 + int(i) * 26, lines[i], 19, theme::textDim);
@@ -303,6 +308,7 @@ void App::renderSettingsTab(Canvas& c) {
         {"Subfolders", settings_.saveSubfolder == "sender" ? "By sender" : settings_.saveSubfolder == "date" ? "By date" : "None", -1, false},
         {"Port", std::to_string(settings_.port), -1, false},
         {"Debug log", "", settings_.debugLog ? 1 : 0, false},
+        {"Troubleshoot", "Help finding devices", -1, false},
         {"Device", self_.deviceModel + "  \xC2\xB7  " + ls::deviceTypeName(self_.deviceType), -1, true},
         {"IP address", network_.ip.empty() ? "Not connected" : network_.ip, -1, true},
         {"Fingerprint", fp, -1, true},
@@ -513,9 +519,13 @@ void App::renderMessage(Canvas& c) {
     const ls::ReceivedMessage& m = messages_.front();
     int w = 760, h = 500, x = (kScreenW - w) / 2, y = (kContentH - h) / 2 + 8;
     c.fillRoundRect(x, y, w, h, 28, theme::surface);
-    drawIcon(c, Icon::Text, float(x + 52), float(y + 52), 34, theme::primary);
-    font_.draw(c, x + 84, y + 28, "Message", 28, theme::text, true);
-    font_.draw(c, x + 84, y + 64, "from " + m.alias, 19, theme::textDim, false, w - 120);
+    if (m.title.empty()) {
+        drawIcon(c, Icon::Text, float(x + 52), float(y + 52), 34, theme::primary);
+        font_.draw(c, x + 84, y + 28, "Message", 28, theme::text, true);
+        font_.draw(c, x + 84, y + 64, "from " + m.alias, 19, theme::textDim, false, w - 120);
+    } else {
+        font_.draw(c, x + 40, y + 40, m.title, 28, theme::text, true, w - 80);
+    }
 
     int tx = x + 40, ty = y + 112, tw = w - 80, th = h - 112 - 100;
     c.fillRoundRect(tx - 16, ty - 12, tw + 32, th + 24, 16, theme::bg);

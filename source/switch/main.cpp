@@ -16,7 +16,12 @@ public:
         SwkbdConfig kbd;
         if (R_FAILED(swkbdCreate(&kbd, 0))) return false;
         swkbdConfigMakePresetDefault(&kbd);
-        if (numeric) swkbdConfigSetType(&kbd, SwkbdType_NumPad);
+        if (numeric) {
+            swkbdConfigSetType(&kbd, SwkbdType_NumPad);
+            // Lets the number pad also type IP addresses such as 192.168.1.20:53317.
+            swkbdConfigSetLeftOptionalSymbolKey(&kbd, ".");
+            swkbdConfigSetRightOptionalSymbolKey(&kbd, ":");
+        }
         swkbdConfigSetHeaderText(&kbd, header.c_str());
         swkbdConfigSetGuideText(&kbd, header.c_str());
         swkbdConfigSetInitialText(&kbd, initial.c_str());

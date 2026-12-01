@@ -221,7 +221,7 @@ void Core::handlePrepareUpload(net::Stream& s, http::BodyReader& body, const htt
         const FileDto& first = files.front().dto;
         if (files.size() == 1 && util::startsWith(first.fileType, "text/") && first.hasPreview &&
             first.preview.size() <= kMaxMessagePreview) {
-            messages_.push_back({sender.alias, first.preview});
+            messages_.push_back({sender.alias, first.preview, ""});
             HistoryEntry h;
             h.fileName = first.fileName;
             h.text = first.preview;

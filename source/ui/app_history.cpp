@@ -32,7 +32,7 @@ void App::historyActivate() {
     if (i < 0 || i >= int(history_.size())) return;
     const ls::HistoryEntry& e = history_[size_t(i)];
     if (e.message) {
-        messages_.push_back({e.sender, e.text});
+        messages_.push_back({e.sender, e.text, ""});
         messageScroll_ = ListView();
     } else if (!historyExists_[size_t(i)]) {
         toast("This file was moved or deleted");

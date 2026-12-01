@@ -8,6 +8,7 @@
 #include <cstdio>
 #include <cstring>
 #include <netinet/in.h>
+#include <deque>
 #include <png.h>
 #include <sys/socket.h>
 #include <thread>
@@ -26,8 +27,13 @@ public:
     bool editText(const std::string& header, const std::string&, std::string& out, size_t, bool) override {
         printf("keyboard: %s\n", header.c_str());
         out = "Hello from the Switch";
+        if (!answers.empty()) {
+            out = answers.front();
+            answers.pop_front();
+        }
         return true;
     }
+    std::deque<std::string> answers;
 };
 
 std::vector<uint32_t> g_pixels(ui::kScreenW * ui::kScreenH);
@@ -216,6 +222,26 @@ int main(int argc, char** argv) {
     press(app, ui::BtnDown);
     press(app, ui::BtnLeft);
     savePng(outDir + "/5-settings.png");
+    press(app, ui::BtnRight);
+    for (int i = 0; i < 12; i++) press(app, ui::BtnDown);
+    for (int i = 0; i < 4; i++) press(app, ui::BtnUp);
+    press(app, ui::BtnA);
+    savePng(outDir + "/5b-troubleshoot.png");
+    press(app, ui::BtnA);
+    press(app, ui::BtnLeft);
+
+    if (const char* addr = getenv("LSNX_ADD_IP")) {
+        app.setTab(ui::App::Tab::Send);
+        press(app, ui::BtnRight);
+        services.answers.push_back(addr);
+        press(app, ui::BtnMinus);
+        for (int i = 0; i < 40; i++) {
+            frame(app);
+            plat::sleepMs(50);
+        }
+        savePng(outDir + "/3b-added-by-ip.png");
+        press(app, ui::BtnLeft);
+    }
 
     // Incoming text message.
     {
