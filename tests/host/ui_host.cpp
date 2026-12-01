@@ -228,6 +228,10 @@ int main(int argc, char** argv) {
     press(app, ui::BtnRight);
     for (int i = 0; i < 11; i++) press(app, ui::BtnDown);
     press(app, ui::BtnA);
+    savePng(outDir + "/5c-log.png");
+    press(app, ui::BtnB);
+    press(app, ui::BtnDown);
+    press(app, ui::BtnA);
     savePng(outDir + "/5b-troubleshoot.png");
     press(app, ui::BtnA);
     press(app, ui::BtnLeft);

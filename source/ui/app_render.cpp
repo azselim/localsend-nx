@@ -47,6 +47,7 @@ void App::render(Canvas& c) {
         case Ctx::Browser: renderBrowser(c); break;
         case Ctx::Album: renderAlbum(c); break;
         case Ctx::History: renderHistory(c); break;
+        case Ctx::Log: renderLog(c); break;
         case Ctx::Editor: renderEditor(c); break;
         case Ctx::UpdatePrompt:
             if (incoming_.state != ls::IncomingState::Idle) renderProgress(c, true);
@@ -313,7 +314,8 @@ void App::renderSettingsTab(Canvas& c) {
         {"Port", std::to_string(settings_.port), -1, false},
         {"Encryption (HTTPS)", "", settings_.encryption ? 1 : 0, false},
         {"Multicast address", settings_.multicastGroup, -1, false},
-        {"Debug log", "", settings_.debugLog ? 1 : 0, false},
+        {"Save log to file", "", settings_.debugLog ? 1 : 0, false},
+        {"View log", "", -1, false},
         {"Troubleshoot", "Help finding devices", -1, false},
         {"Device", self_.deviceModel + "  \xC2\xB7  " + ls::deviceTypeName(self_.deviceType), -1, true},
         {"IP address", network_.ip.empty() ? "Not connected" : network_.ip, -1, true},

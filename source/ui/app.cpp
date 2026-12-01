@@ -136,6 +136,7 @@ App::Ctx App::context() const {
     if (browserOpen_) return Ctx::Browser;
     if (albumOpen_) return Ctx::Album;
     if (historyOpen_) return Ctx::History;
+    if (logOpen_) return Ctx::Log;
     if (editorOpen_) return Ctx::Editor;
     return Ctx::Tabs;
 }
@@ -289,7 +290,7 @@ void App::activateSendFocus() {
 // Order must match the rows in App::renderSettingsTab.
 enum SettingsRow {
     RowAlias, RowDiscoverable, RowQuickSave, RowRequirePin, RowPin, RowSaveDir, RowSaveSubfolder, RowPort, RowEncryption,
-    RowMulticast, RowDebugLog, RowTroubleshoot,
+    RowMulticast, RowDebugLog, RowViewLog, RowTroubleshoot,
     RowDevice, RowIp, RowFingerprint, RowVersion, RowCount
 };
 
@@ -345,6 +346,7 @@ void App::activateSetting(int row) {
             toast(s.debugLog ? "Writing a log to " + util::joinPath(plat::dataDir(), "log.txt") : "Debug log off");
             break;
         case RowTroubleshoot: showTroubleshoot(); break;
+        case RowViewLog: openLog(); break;
         case RowDiscoverable:
             s.discoverable = !s.discoverable;
             core_.applySettings(s);
@@ -620,6 +622,10 @@ std::vector<App::Hint> App::hints() {
         }
         case Ctx::Album: albumHints(h); break;
         case Ctx::History: historyHints(h); break;
+        case Ctx::Log:
+            h.push_back({'Y', "Reload", [this] { openLog(); }});
+            h.push_back({'B', "Back", [this] { logOpen_ = false; }});
+            break;
         case Ctx::Editor:
             if (!selection_.empty()) {
                 h.push_back({'A', "Remove", [this] { removeSelection(size_t(editorList_.focus)); }});
@@ -700,6 +706,11 @@ void App::navigate(const Input& in) {
             if (in.down & (BtnL | BtnZL)) albumMove(0, -3);
             if (in.down & (BtnR | BtnZR)) albumMove(0, 3);
             if (in.scroll != 0) albumScroll_.scroll = std::max(0, std::min(albumScroll_.maxScroll(), albumScroll_.scroll + int(in.scroll * 16)));
+            break;
+        case Ctx::Log:
+            logScroll_.scroll = std::max(0, std::min(logScroll_.maxScroll(), logScroll_.scroll + dy * logScroll_.rowH * 2 + int(in.scroll * 14)));
+            if (in.down & (BtnL | BtnZL)) logScroll_.scroll = std::max(0, logScroll_.scroll - logScroll_.viewH);
+            if (in.down & (BtnR | BtnZR)) logScroll_.scroll = std::min(logScroll_.maxScroll(), logScroll_.scroll + logScroll_.viewH);
             break;
         case Ctx::History:
             if (dy) historyList_.move(dy);

@@ -54,7 +54,7 @@ public:
     void setNow(uint64_t nowMs) { now_ = nowMs; }
 
 private:
-    enum class Ctx { Tabs, IncomingRequest, ReceiveProgress, SendProgress, Message, Browser, Album, History, Editor, UpdatePrompt };
+    enum class Ctx { Tabs, IncomingRequest, ReceiveProgress, SendProgress, Message, Browser, Album, History, Log, Editor, UpdatePrompt };
 
     struct Hint {
         char button;
@@ -256,6 +256,14 @@ private:
     std::vector<bool> historyExists_;
     ListView historyList_;
     uint64_t clearHistoryUntil_ = 0;
+
+    // Log viewer
+    void openLog();
+    void renderLog(Canvas& c);
+    bool logOpen_ = false;
+    std::vector<std::string> logLines_;
+    std::vector<std::string> logWrapped_;
+    ListView logScroll_;
 
     // Selection editor
     bool editorOpen_ = false;
