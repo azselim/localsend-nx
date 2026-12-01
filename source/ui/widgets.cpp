@@ -158,11 +158,6 @@ void drawIcon(Canvas& c, Icon icon, float cx, float cy, float s, Color col, floa
             c.fillPolygon(pts, 3, col);
             break;
         }
-        case Icon::Scan: {
-            c.strokeCircle(cx - s * 0.06f, cy - s * 0.06f, s * 0.24f, t, col);
-            c.line(cx + s * 0.12f, cy + s * 0.12f, cx + s * 0.32f, cy + s * 0.32f, t * 1.3f, col);
-            break;
-        }
         case Icon::Check: {
             c.line(cx - s * 0.28f, cy + s * 0.02f, cx - s * 0.08f, cy + s * 0.22f, t * 1.2f, col);
             c.line(cx - s * 0.08f, cy + s * 0.22f, cx + s * 0.3f, cy - s * 0.2f, t * 1.2f, col);

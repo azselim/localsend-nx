@@ -82,8 +82,9 @@ Image& App::logo(int size) {
 }
 
 void App::refreshDevices() {
+    // Multicast finds most devices within a second; the subnet scan covers networks that block it.
     core_.refreshDevices(true);
-    // Matches the length of the announcement burst.
+    core_.scanSubnet();
     refreshSpinUntil_ = now_ + 2500;
     toast("Looking for devices...");
 }
@@ -452,10 +453,6 @@ std::vector<App::Hint> App::hints() {
             }
             if (tab_ == Tab::Send) {
                 h.push_back({'Y', "Refresh", [this] { refreshDevices(); }});
-                h.push_back({'-', "Scan network", [this] {
-                                 core_.scanSubnet();
-                                 toast("Scanning the local network...");
-                             }});
             }
             if (!railFocus_) h.push_back({'B', "Back", [this] { railFocus_ = true; }});
             h.push_back({'+', "Exit", [this] { exit_ = true; }});

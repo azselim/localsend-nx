@@ -218,25 +218,14 @@ void App::renderSendTab(Canvas& c) {
     }
 
     font_.draw(c, x0, y, "Nearby devices", 22, theme::textDim);
-    int rx = x0 + w;
-    // Scan and refresh buttons, right aligned.
-    auto smallButton = [&](Icon icon, const std::string& label, std::function<void()> action, float rotation = 0) {
-        int bw = font_.measure(label, 18) + 58;
-        rx -= bw;
-        c.fillRoundRect(rx, y - 4, bw, 36, 18, theme::surface);
-        drawIcon(c, icon, float(rx + 22), float(y + 14), 22, theme::primary, rotation);
-        font_.draw(c, rx + 40, y + 14 - font_.lineHeight(18) / 2, label, 18, theme::text);
-        hit(Rect{rx, y - 4, bw, 36}, std::move(action));
-        rx -= 10;
-    };
-    smallButton(Icon::Scan, "Scan", [this] {
-        core_.scanSubnet();
-        toast("Scanning the local network...");
-    });
     // Like the official app, the icon turns backwards once every 2 seconds while searching.
     bool searching = core_.scanning() || now_ < refreshSpinUntil_;
     float spin = searching ? -2.0f * kPi * float(now_ % 2000) / 2000.0f : 0.0f;
-    smallButton(Icon::Refresh, "Refresh", [this] { refreshDevices(); }, spin);
+    int bw = font_.measure("Refresh", 18) + 58, bx = x0 + w - bw;
+    c.fillRoundRect(bx, y - 4, bw, 36, 18, theme::surface);
+    drawIcon(c, Icon::Refresh, float(bx + 22), float(y + 14), 22, theme::primary, spin);
+    font_.draw(c, bx + 40, y + 14 - font_.lineHeight(18) / 2, "Refresh", 18, theme::text);
+    hit(Rect{bx, y - 4, bw, 36}, [this] { refreshDevices(); });
 
     int listY = y + 44, listH = kContentH - listY - 12;
     int rowH = 92;
@@ -248,7 +237,7 @@ void App::renderSendTab(Canvas& c) {
         int cy = listY + 40;
         font_.drawCentered(c, x0 + w / 2, cy, "No devices found yet", 24, theme::text);
         auto lines = font_.wrap("Open LocalSend on the other device and make sure both are on the same Wi-Fi network. "
-                                "Press \xE2\x88\x92 to scan the whole network if nothing shows up.",
+                                "Press Y to search again if nothing shows up.",
                                 19, w - 160);
         for (size_t i = 0; i < lines.size(); i++) {
             font_.drawCentered(c, x0 + w / 2, cy + 44 + int(i) * 26, lines[i], 19, theme::textDim);

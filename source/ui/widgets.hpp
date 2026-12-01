@@ -29,7 +29,7 @@ constexpr Color scrim = rgb(0x000000, 170);
 
 enum class Icon {
     Receive, Send, Settings, File, Folder, Text, Image, Mobile, Desktop, Web, Server, Headless,
-    Refresh, Scan, Check, Close, Lock, Up,
+    Refresh, Check, Close, Lock, Up,
 };
 
 // `rotation` (radians, clockwise) is supported by Icon::Refresh only.
