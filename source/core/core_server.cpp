@@ -1,0 +1,472 @@
+#include <arpa/inet.h>
+#include <cerrno>
+#include <cstdio>
+#include <cstring>
+#include <netinet/in.h>
+#include <netinet/tcp.h>
+#include <poll.h>
+#include <sys/socket.h>
+#include <unistd.h>
+
+#include "core.hpp"
+#include "http.hpp"
+#include "json.hpp"
+#include "net.hpp"
+#include "tls.hpp"
+#include "util.hpp"
+
+namespace ls {
+
+static constexpr int kWorkerCount = 4;
+static constexpr size_t kMaxJsonBody = 32 * 1024 * 1024;
+static constexpr size_t kMaxMessagePreview = 16 * 1024;
+
+bool Core::startServer(std::string* error) {
+    uint16_t port = settings().port;
+    int fd = socket(AF_INET, SOCK_STREAM, 0);
+    if (fd < 0) {
+        if (error) *error = util::format("socket() failed: %s", strerror(errno));
+        return false;
+    }
+    int one = 1;
+    setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &one, sizeof(one));
+    sockaddr_in addr{};
+    addr.sin_family = AF_INET;
+    addr.sin_port = htons(port);
+    addr.sin_addr.s_addr = htonl(INADDR_ANY);
+    if (bind(fd, reinterpret_cast<sockaddr*>(&addr), sizeof(addr)) != 0 || listen(fd, 16) != 0) {
+        std::string msg = util::format("port %u unavailable: %s", unsigned(port), strerror(errno));
+        ::close(fd);
+        std::lock_guard<std::mutex> lock(mutex_);
+        serverRunning_ = false;
+        serverError_ = msg;
+        if (error) *error = msg;
+        return false;
+    }
+    net::setNonBlocking(fd, true);
+
+    serverStop_ = false;
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        listenFd_ = fd;
+        serverRunning_ = true;
+        serverError_.clear();
+    }
+    acceptThread_.start([this] { acceptLoop(); });
+    for (int i = 0; i < kWorkerCount; i++) {
+        auto* t = new plat::Thread();
+        t->start([this] { workerLoop(); }, 512 * 1024);
+        workers_.push_back(t);
+    }
+    log("Server listening on port %u", unsigned(port));
+    return true;
+}
+
+void Core::stopServer() {
+    serverStop_ = true;
+    acceptThread_.join();
+    for (auto* t : workers_) {
+        t->join();
+        delete t;
+    }
+    workers_.clear();
+    std::lock_guard<std::mutex> lock(mutex_);
+    for (int fd : pendingConns_) net::closeFd(fd);
+    pendingConns_.clear();
+    if (listenFd_ >= 0) {
+        ::close(listenFd_);
+        listenFd_ = -1;
+    }
+    serverRunning_ = false;
+}
+
+void Core::acceptLoop() {
+    int fd;
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        fd = listenFd_;
+    }
+    while (!serverStop_ && !stop_) {
+        if (net::waitFd(fd, POLLIN, 250, &serverStop_) != 1) continue;
+        sockaddr_in addr{};
+        socklen_t len = sizeof(addr);
+        int client = accept(fd, reinterpret_cast<sockaddr*>(&addr), &len);
+        if (client < 0) continue;
+        net::setNonBlocking(client, true);
+        int nodelay = 1;
+        setsockopt(client, IPPROTO_TCP, TCP_NODELAY, &nodelay, sizeof(nodelay));
+#ifdef SO_NOSIGPIPE
+        int one = 1;
+        setsockopt(client, SOL_SOCKET, SO_NOSIGPIPE, &one, sizeof(one));
+#endif
+        std::lock_guard<std::mutex> lock(mutex_);
+        if (pendingConns_.size() >= 32) {
+            net::closeFd(client);
+        } else {
+            pendingConns_.push_back(client);
+        }
+    }
+}
+
+void Core::workerLoop() {
+    while (!serverStop_ && !stop_) {
+        int fd = -1;
+        {
+            std::lock_guard<std::mutex> lock(mutex_);
+            if (!pendingConns_.empty()) {
+                fd = pendingConns_.front();
+                pendingConns_.pop_front();
+            }
+        }
+        if (fd < 0) {
+            plat::sleepMs(20);
+            continue;
+        }
+        handleConnection(fd);
+    }
+}
+
+void Core::handleConnection(int fd) {
+    net::SocketStream stream(fd);
+    stream.setCancel(&serverStop_);
+    std::string ip = net::peerIp(fd);
+    http::BufferedReader reader(stream);
+    bool keepAlive = true;
+    int served = 0;
+    while (keepAlive && !serverStop_) {
+        stream.setTimeout(served == 0 ? 10000 : 15000);
+        http::Request req;
+        if (!http::readRequestHead(reader, req)) break;
+        stream.setTimeout(30000);
+        http::BodyReader body(reader, req.headers, false);
+        keepAlive = req.keepAlive;
+        handleRequest(stream, body, req, ip, keepAlive);
+        if (!body.finished()) break;
+        served++;
+    }
+}
+
+void Core::handleRequest(net::Stream& s, http::BodyReader& body, const http::Request& req, const std::string& ip, bool& keepAlive) {
+    const std::string& path = req.path;
+    if (path == kApiRegister && req.method == "POST") {
+        handleRegister(s, body, ip, keepAlive);
+    } else if (path == kApiInfo) {
+        body.drain();
+        http::writeResponse(s, 200, self().toJson(DeviceInfo::Shape::RegisterReply).dump(), "application/json", keepAlive);
+    } else if (path == kApiPrepareUpload && req.method == "POST") {
+        handlePrepareUpload(s, body, req, ip, keepAlive);
+    } else if (path == kApiUpload && req.method == "POST") {
+        handleUpload(s, body, req, ip, keepAlive);
+    } else if (path == kApiCancel && req.method == "POST") {
+        body.drain();
+        handleCancel(req);
+        http::writeResponse(s, 200, "", nullptr, keepAlive);
+    } else {
+        if (!body.hasLength() || body.contentLength() > 65536) keepAlive = false;
+        else body.drain();
+        http::writeJsonError(s, 404, "Not found", keepAlive);
+    }
+}
+
+void Core::handleRegister(net::Stream& s, http::BodyReader& body, const std::string& ip, bool& keepAlive) {
+    std::string text;
+    json::Value v;
+    DeviceInfo info;
+    if (!body.readAll(text, 65536) || !json::parse(text, v) || !DeviceInfo::fromJson(v, info)) {
+        keepAlive = false;
+        http::writeJsonError(s, 400, "Invalid body", keepAlive);
+        return;
+    }
+    addDevice(info, ip);
+    http::writeResponse(s, 200, self().toJson(DeviceInfo::Shape::RegisterReply).dump(), "application/json", keepAlive);
+}
+
+void Core::handlePrepareUpload(net::Stream& s, http::BodyReader& body, const http::Request& req, const std::string& ip, bool& keepAlive) {
+    std::string text;
+    json::Value v;
+    DeviceInfo sender;
+    if (!body.readAll(text, kMaxJsonBody) || !json::parse(text, v) || !DeviceInfo::fromJson(v["info"], sender) ||
+        !v["files"].isObject() || v["files"].members().empty()) {
+        keepAlive = false;
+        http::writeJsonError(s, 400, "Invalid body", keepAlive);
+        return;
+    }
+    std::vector<TransferFile> files;
+    for (const auto& kv : v["files"].members()) {
+        TransferFile f;
+        if (!FileDto::fromJson(kv.second, f.dto)) {
+            http::writeJsonError(s, 400, "Invalid body", keepAlive);
+            return;
+        }
+        files.push_back(std::move(f));
+    }
+
+    Settings st = settings();
+    if (st.requirePin && !st.pin.empty()) {
+        std::string pin = req.param("pin");
+        if (pin != st.pin) {
+            http::writeJsonError(s, 401, pin.empty() ? "PIN required" : "Invalid PIN", keepAlive);
+            return;
+        }
+    }
+
+    uint64_t revision;
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        if (incoming_.state == IncomingState::Pending || incoming_.state == IncomingState::Receiving) {
+            http::writeJsonError(s, 409, "Blocked by another session", keepAlive);
+            return;
+        }
+        const FileDto& first = files.front().dto;
+        if (files.size() == 1 && util::startsWith(first.fileType, "text/") && first.hasPreview &&
+            first.preview.size() <= kMaxMessagePreview) {
+            messages_.push_back({sender.alias, first.preview});
+            http::writeResponse(s, 204, "", nullptr, keepAlive);
+            return;
+        }
+        Incoming in;
+        in.state = IncomingState::Pending;
+        in.sender = sender;
+        in.senderIp = ip;
+        in.files = std::move(files);
+        in.autoAccepted = st.quickSave;
+        in.revision = incoming_.revision + 1;
+        incoming_ = std::move(in);
+        decision_ = st.quickSave ? 1 : 0;
+        revision = incoming_.revision;
+    }
+    log("Incoming request from %s (%s)", sender.alias.c_str(), ip.c_str());
+
+    int decision = 0;
+    while (decision == 0) {
+        {
+            std::lock_guard<std::mutex> lock(mutex_);
+            if (incoming_.revision != revision || incoming_.state != IncomingState::Pending) return;
+            decision = decision_;
+        }
+        if (decision != 0) break;
+        if (serverStop_ || net::peerClosed(s.fd())) {
+            std::lock_guard<std::mutex> lock(mutex_);
+            if (incoming_.revision == revision && incoming_.state == IncomingState::Pending) {
+                incoming_.state = IncomingState::Canceled;
+                incoming_.message = "The sender canceled the request.";
+            }
+            keepAlive = false;
+            return;
+        }
+        plat::sleepMs(50);
+    }
+
+    if (decision < 0) {
+        {
+            std::lock_guard<std::mutex> lock(mutex_);
+            if (incoming_.revision == revision) incoming_.state = IncomingState::Idle;
+        }
+        http::writeJsonError(s, 403, "Rejected", keepAlive);
+        return;
+    }
+
+    json::Value reply = json::Value::object();
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        incoming_.sessionId = util::uuidV4();
+        incoming_.state = IncomingState::Receiving;
+        incoming_.startedMs = plat::nowMs();
+        json::Value tokens = json::Value::object();
+        for (auto& f : incoming_.files) {
+            f.token = util::randomHex(16);
+            tokens.set(f.dto.id, f.token);
+        }
+        reply.set("sessionId", incoming_.sessionId);
+        reply.set("files", tokens);
+    }
+    http::writeResponse(s, 200, reply.dump(), "application/json", keepAlive);
+}
+
+void Core::updateIncomingFinished() {
+    // Caller holds mutex_.
+    if (incoming_.state != IncomingState::Receiving) return;
+    size_t failed = 0;
+    for (const auto& f : incoming_.files) {
+        if (f.state == FileState::Queued || f.state == FileState::Transferring) return;
+        if (f.state == FileState::Failed) failed++;
+    }
+    incoming_.finishedMs = plat::nowMs();
+    if (failed == 0) {
+        incoming_.state = IncomingState::Finished;
+    } else {
+        incoming_.state = IncomingState::Failed;
+        incoming_.message = util::format("%zu of %zu files failed.", failed, incoming_.files.size());
+    }
+}
+
+void Core::handleUpload(net::Stream& s, http::BodyReader& body, const http::Request& req, const std::string& ip, bool& keepAlive) {
+    std::string sessionId = req.param("sessionId");
+    std::string fileId = req.param("fileId");
+    std::string token = req.param("token");
+    if (sessionId.empty() || fileId.empty() || token.empty()) {
+        keepAlive = false;
+        http::writeJsonError(s, 400, "Missing parameters", keepAlive);
+        return;
+    }
+
+    uint64_t revision;
+    FileDto dto;
+    std::string dest;
+    FILE* out = nullptr;
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        int status = 0;
+        const char* msg = nullptr;
+        TransferFile* file = nullptr;
+        if (incoming_.state != IncomingState::Receiving) {
+            status = 409, msg = "No active session";
+        } else if (incoming_.sessionId != sessionId) {
+            status = 409, msg = "Blocked by another session";
+        } else if (incoming_.senderIp != ip) {
+            status = 403, msg = "Invalid IP address";
+        } else {
+            for (auto& f : incoming_.files) {
+                if (f.dto.id == fileId) file = &f;
+            }
+            if (!file || file->token != token) status = 403, msg = "Invalid token";
+            else if (file->state != FileState::Queued) status = 409, msg = "File already received";
+        }
+        if (status) {
+            keepAlive = false;
+            http::writeJsonError(s, status, msg, keepAlive);
+            return;
+        }
+
+        std::string root = settings_.saveDir;
+        std::string rel = util::sanitizeRelativePath(file->dto.fileName);
+        dest = util::uniquePath(util::joinPath(root, rel));
+        util::makeDirs(util::parentPath(dest));
+        out = fopen(dest.c_str(), "wb");
+        if (!out) {
+            file->state = FileState::Failed;
+            file->error = "could not create file";
+            updateIncomingFinished();
+            keepAlive = false;
+            http::writeJsonError(s, 500, "Could not create file", keepAlive);
+            log("Could not create %s", dest.c_str());
+            return;
+        }
+        file->state = FileState::Transferring;
+        file->path = dest;
+        dto = file->dto;
+        revision = incoming_.revision;
+    }
+
+    std::vector<char> buf(512 * 1024);
+    setvbuf(out, nullptr, _IOFBF, 1024 * 1024);
+    tls::Sha256 hasher;
+    bool hash = !dto.sha256.empty();
+    uint64_t received = 0;
+    uint64_t lastReport = 0;
+    std::string error;
+    while (true) {
+        long n = body.read(buf.data(), buf.size());
+        if (n < 0) {
+            error = "connection lost";
+            break;
+        }
+        if (n == 0) break;
+        if (fwrite(buf.data(), 1, size_t(n), out) != size_t(n)) {
+            error = dto.size >= 0xFFFFFFFFull ? "file too large for the SD card file system" : "write failed (SD card full?)";
+            break;
+        }
+        if (hash) hasher.update(buf.data(), size_t(n));
+        received += uint64_t(n);
+        if (received - lastReport >= 256 * 1024) {
+            lastReport = received;
+            std::lock_guard<std::mutex> lock(mutex_);
+            if (incoming_.revision != revision || incoming_.state != IncomingState::Receiving) {
+                error = "canceled";
+                break;
+            }
+            for (auto& f : incoming_.files) {
+                if (f.dto.id == fileId) f.transferred = received;
+            }
+        }
+    }
+    if (fclose(out) != 0 && error.empty()) error = "write failed";
+    int status = 200;
+    if (error.empty() && hash && !util::iequals(hasher.finishHex(), dto.sha256)) {
+        error = "checksum mismatch";
+        status = 422;
+    }
+    if (!error.empty()) {
+        remove(dest.c_str());
+        if (status == 200) status = 500;
+        keepAlive = false;
+    }
+
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        if (incoming_.revision == revision) {
+            for (auto& f : incoming_.files) {
+                if (f.dto.id != fileId) continue;
+                f.transferred = received;
+                f.state = error.empty() ? FileState::Done : FileState::Failed;
+                f.error = error;
+            }
+            updateIncomingFinished();
+        }
+    }
+    if (!error.empty()) log("Receiving %s failed: %s", dto.fileName.c_str(), error.c_str());
+    if (status == 200) {
+        http::writeResponse(s, 200, "", nullptr, keepAlive);
+    } else {
+        http::writeJsonError(s, status, error, keepAlive);
+    }
+}
+
+void Core::handleCancel(const http::Request& req) {
+    std::string sessionId = req.param("sessionId");
+    std::lock_guard<std::mutex> lock(mutex_);
+    bool active = incoming_.state == IncomingState::Pending || incoming_.state == IncomingState::Receiving;
+    if (active && (sessionId.empty() || sessionId == incoming_.sessionId)) {
+        incoming_.state = IncomingState::Canceled;
+        incoming_.message = "The sender canceled the transfer.";
+        incoming_.finishedMs = plat::nowMs();
+    }
+}
+
+Incoming Core::incoming() const {
+    std::lock_guard<std::mutex> lock(mutex_);
+    return incoming_;
+}
+
+void Core::decideIncoming(bool accept) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    if (incoming_.state == IncomingState::Pending) decision_ = accept ? 1 : -1;
+}
+
+void Core::cancelIncoming() {
+    std::lock_guard<std::mutex> lock(mutex_);
+    if (incoming_.state == IncomingState::Pending) {
+        decision_ = -1;
+    } else if (incoming_.state == IncomingState::Receiving) {
+        incoming_.state = IncomingState::Canceled;
+        incoming_.message = "You canceled the transfer.";
+        incoming_.finishedMs = plat::nowMs();
+    }
+}
+
+void Core::closeIncoming() {
+    std::lock_guard<std::mutex> lock(mutex_);
+    if (incoming_.state != IncomingState::Pending && incoming_.state != IncomingState::Receiving) {
+        incoming_.state = IncomingState::Idle;
+    }
+}
+
+bool Core::popMessage(ReceivedMessage& out) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    if (messages_.empty()) return false;
+    out = messages_.front();
+    messages_.pop_front();
+    return true;
+}
+
+} // namespace ls

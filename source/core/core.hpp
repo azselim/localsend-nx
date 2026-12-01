@@ -1,0 +1,219 @@
+#pragma once
+
+#include <atomic>
+#include <cstdint>
+#include <deque>
+#include <mutex>
+#include <string>
+#include <vector>
+
+#include "platform.hpp"
+#include "protocol.hpp"
+#include "settings.hpp"
+
+namespace net {
+class Stream;
+}
+namespace http {
+class BodyReader;
+struct Request;
+}
+
+namespace ls {
+
+struct Device {
+    DeviceInfo info;
+    std::string ip;
+    uint64_t lastSeenMs = 0;
+};
+
+enum class FileState { Queued, Skipped, Transferring, Done, Failed };
+
+struct TransferFile {
+    FileDto dto;
+    std::string path;  // source path when sending, destination path when receiving
+    std::string text;  // content of a text item when sending
+    std::string token;
+    FileState state = FileState::Queued;
+    uint64_t transferred = 0;
+    std::string error;
+};
+
+struct TransferTotals {
+    uint64_t totalBytes = 0;
+    uint64_t doneBytes = 0;
+    size_t files = 0;
+    size_t finishedFiles = 0;
+    size_t failedFiles = 0;
+};
+TransferTotals totals(const std::vector<TransferFile>& files);
+
+enum class IncomingState { Idle, Pending, Receiving, Finished, Canceled, Failed };
+
+struct Incoming {
+    IncomingState state = IncomingState::Idle;
+    DeviceInfo sender;
+    std::string senderIp;
+    std::string sessionId;
+    std::vector<TransferFile> files;
+    uint64_t startedMs = 0;
+    uint64_t finishedMs = 0;
+    std::string message;
+    bool autoAccepted = false;
+    uint64_t revision = 0;
+};
+
+enum class OutgoingState { Idle, Waiting, NeedPin, Sending, Finished, Declined, Busy, Failed, Canceled };
+
+struct Outgoing {
+    OutgoingState state = OutgoingState::Idle;
+    Device target;
+    std::vector<TransferFile> files;
+    std::string sessionId;
+    std::string message;
+    uint64_t startedMs = 0;
+    uint64_t finishedMs = 0;
+    bool pinRejected = false;
+    uint64_t revision = 0;
+};
+
+struct SendItem {
+    std::string path;  // file or folder
+    std::string text;
+    bool isText = false;
+};
+
+struct ReceivedMessage {
+    std::string alias;
+    std::string text;
+};
+
+struct NetworkStatus {
+    std::string ip;
+    bool serverRunning = false;
+    std::string serverError;
+    bool multicastOk = false;
+    std::string multicastError;
+};
+
+class Core {
+public:
+    Core();
+    ~Core();
+
+    // Loads settings and the device certificate, then starts the server and discovery.
+    bool start(std::string* error);
+    void stop();
+
+    Settings settings() const;
+    void applySettings(const Settings& s);
+    DeviceInfo self() const;
+    NetworkStatus networkStatus() const;
+
+    std::vector<Device> devices() const;
+    // Clears the device list (optionally) and announces this device again.
+    void refreshDevices(bool clear);
+    // Probes every host of the local subnet, for networks without multicast.
+    void scanSubnet();
+    bool scanning() const { return scanning_.load(); }
+
+    Incoming incoming() const;
+    void decideIncoming(bool accept);
+    void cancelIncoming();
+    void closeIncoming();
+    bool popMessage(ReceivedMessage& out);
+
+    bool startSend(const Device& target, const std::vector<SendItem>& items, std::string* error);
+    Outgoing outgoing() const;
+    void submitPin(const std::string& pin);
+    void cancelSend();
+    void closeOutgoing();
+
+    std::vector<std::string> logLines() const;
+    void log(const char* fmt, ...) __attribute__((format(printf, 2, 3)));
+
+private:
+    struct RegisterJob {
+        std::string ip;
+        uint16_t port = 0;
+        bool https = true;
+        bool tryBoth = false;
+        std::string fingerprint;
+        bool fromAnnouncement = false;
+    };
+
+    void addDevice(const DeviceInfo& info, const std::string& ip);
+    std::string settingsPath() const;
+
+    // Receiving
+    bool startServer(std::string* error);
+    void stopServer();
+    void acceptLoop();
+    void workerLoop();
+    void handleConnection(int fd);
+    void handleRequest(net::Stream& s, http::BodyReader& body, const http::Request& req, const std::string& ip, bool& keepAlive);
+    void handleRegister(net::Stream& s, http::BodyReader& body, const std::string& ip, bool& keepAlive);
+    void handlePrepareUpload(net::Stream& s, http::BodyReader& body, const http::Request& req, const std::string& ip, bool& keepAlive);
+    void handleUpload(net::Stream& s, http::BodyReader& body, const http::Request& req, const std::string& ip, bool& keepAlive);
+    void handleCancel(const http::Request& req);
+    void updateIncomingFinished();
+
+    // Discovery
+    void discoveryLoop();
+    void registerLoop();
+    void scanLoop();
+    int openMulticastSocket(uint32_t localIp, uint16_t port, std::string* error);
+    void sendMulticast(int sock, uint16_t port, bool announce);
+    void handleDatagram(const char* data, size_t len, const std::string& fromIp);
+    void queueRegister(const RegisterJob& job);
+    void scheduleAnnouncements();
+
+    // Sending
+    void sendLoop();
+    bool waitForPin(std::string& pin);
+    void finishOutgoing(OutgoingState state, const std::string& message);
+
+    mutable std::mutex mutex_;
+    std::atomic<bool> stop_{false};
+    bool started_ = false;
+    Settings settings_;
+    std::string dataDir_;
+
+    std::vector<Device> devices_;
+    std::deque<std::string> log_;
+
+    // Server
+    int listenFd_ = -1;
+    std::atomic<bool> serverStop_{false};
+    plat::Thread acceptThread_;
+    std::vector<plat::Thread*> workers_;
+    std::deque<int> pendingConns_;
+    bool serverRunning_ = false;
+    std::string serverError_;
+
+    Incoming incoming_;
+    int decision_ = 0;
+    std::deque<ReceivedMessage> messages_;
+
+    // Discovery
+    plat::Thread discoveryThread_;
+    plat::Thread registerThread_;
+    plat::Thread scanThread_;
+    std::atomic<bool> scanning_{false};
+    std::deque<RegisterJob> registerJobs_;
+    std::vector<uint64_t> announceAt_;
+    bool udpReplyPending_ = false;
+    bool rebindDiscovery_ = false;
+    bool multicastOk_ = false;
+    std::string multicastError_;
+    std::string localIp_;
+
+    // Sending
+    plat::Thread sendThread_;
+    Outgoing outgoing_;
+    std::atomic<bool> sendCancel_{false};
+    std::string pin_;
+    bool pinSubmitted_ = false;
+};
+
+} // namespace ls
