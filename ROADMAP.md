@@ -1,30 +1,27 @@
 # Roadmap
 
-## Planned
-
-- **Favorites**: save devices, show them first on the Send tab, send to them even when discovery misses them.
-- **Quick Save for favorites**: auto-accept only from favorite devices (the official app's "Favorites" Quick Save mode).
-- **Better Album explorer**: a dedicated view locked to `sdmc:/Nintendo/Album` with thumbnails, grouped by date, without the generic file browser's ability to leave the Album.
-
 ## Done
 
 - Folder option on the Send tab, with a folders-only browser.
 - Save folder picker (with New folder) and optional per-sender or per-date subfolders for received files.
+- Favorites: shown first on the Send tab and reachable even when discovery misses them.
+- Quick Save with Off, Favorites and On, like the official app.
+- Album explorer locked to `sdmc:/Nintendo/Album`, with thumbnails grouped by date.
+- History of received files and messages, with "show in folder", remove and clear.
+- Add a device by IP address, and a troubleshooting guide.
+- Discoverable, Encryption (HTTPS) and multicast address settings.
+- On-device log viewer.
+- Send to several devices one after another.
+- Share via link and receive from a browser, with QR codes (protocol section 5).
+- Files over 4 GB on FAT32 SD cards (stored as concatenation files), and declining transfers that don't fit.
+- Transfers keep running behind the HOME menu when launched as an application (applet mode is always suspended there),
+  and the console stays awake during transfers.
+- Image previews in the file browser, the selection editor and History.
+- Translations: Spanish, French, German and Japanese, following the console language.
 
-## Missing compared to the official app
+## Ideas
 
-- History of received files (the official clock icon), with "open folder" and "delete history".
-- Send to multiple recipients.
-- Share via link / Receive via link (protocol section 5, the download API).
-- Add a device by IP address (manual send target).
-- Troubleshoot help and an empty-state hint on the Send tab.
-- Encryption toggle (plain HTTP mode) and multicast address setting.
-- "Discoverable" toggle so the Switch can send without being visible to others.
-
-## Switch specific
-
-- Files over 4 GB fail on FAT32 SD cards; split or warn before accepting.
-- Keep transfers going while HOME is pressed or the console sleeps (currently they pause).
-- Image previews in the incoming request dialog and the selection editor.
-- Localization.
-- On-device log viewer (turning on Debug log in Settings writes `sdmc:/switch/localsend-nx/log.txt`).
+- Image previews in the incoming request dialog. Official senders don't include thumbnails before the request is
+  accepted, so this needs a protocol extension.
+- More translations. Run `tools/i18n_extract.py`, copy `romfs/lang/template.json` to `romfs/lang/<code>.json` and fill
+  it in. Error messages coming from other devices and the network layer are still English.
