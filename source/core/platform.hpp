@@ -21,6 +21,13 @@ std::string defaultSaveDir();
 // Keeps the console awake while transfers run.
 void setKeepAwake(bool awake);
 
+// Free bytes on the storage holding dir.
+bool freeSpace(const std::string& dir, uint64_t& bytes);
+
+// Creates an empty file that may grow past 4 GB even on a FAT32 SD card. Returns false where
+// that isn't needed or possible, in which case the caller creates the file normally.
+bool createLargeFile(const std::string& path);
+
 class Thread {
 public:
     Thread() = default;

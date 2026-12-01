@@ -41,6 +41,36 @@ std::string defaultSaveDir() {
 
 void setKeepAwake(bool awake) {
     appletSetAutoSleepDisabled(awake);
+    // Also covers applet mode, where AutoSleepDisabled has no effect, and stops the screen dimming.
+    appletSetMediaPlaybackState(awake);
+}
+
+namespace {
+
+// Splits "sdmc:/a/b" into the SD card file system and "/a/b".
+FsFileSystem* sdPath(const std::string& path, std::string& rest) {
+    if (!util::startsWith(path, "sdmc:/")) return nullptr;
+    rest = path.substr(5);
+    return fsdevGetDeviceFileSystem("sdmc");
+}
+
+} // namespace
+
+bool freeSpace(const std::string& dir, uint64_t& bytes) {
+    std::string rest;
+    FsFileSystem* fs = sdPath(dir, rest);
+    s64 free = 0;
+    if (!fs || R_FAILED(fsFsGetFreeSpace(fs, "/", &free))) return false;
+    bytes = uint64_t(free);
+    return true;
+}
+
+bool createLargeFile(const std::string& path) {
+    // A concatenation file: a folder with the archive bit that Horizon presents as one file,
+    // stored as 4 GB parts so it fits on FAT32 as well as exFAT.
+    std::string rest;
+    FsFileSystem* fs = sdPath(path, rest);
+    return fs && R_SUCCEEDED(fsFsCreateFile(fs, rest.c_str(), 0, FsCreateOption_BigFile));
 }
 
 struct Thread::Impl {

@@ -7,6 +7,7 @@
 #include <ifaddrs.h>
 #include <net/if.h>
 #include <netinet/in.h>
+#include <sys/statvfs.h>
 #include <thread>
 
 #include "util.hpp"
@@ -61,6 +62,21 @@ std::string defaultSaveDir() {
 }
 
 void setKeepAwake(bool) {}
+
+bool freeSpace(const std::string& dir, uint64_t& bytes) {
+    if (const char* fake = getenv("LSNX_FREE_SPACE")) {
+        bytes = strtoull(fake, nullptr, 10);
+        return true;
+    }
+    struct statvfs st;
+    if (statvfs(dir.c_str(), &st) != 0) return false;
+    bytes = uint64_t(st.f_bavail) * st.f_frsize;
+    return true;
+}
+
+bool createLargeFile(const std::string&) {
+    return false;
+}
 
 struct Thread::Impl {
     std::thread thread;

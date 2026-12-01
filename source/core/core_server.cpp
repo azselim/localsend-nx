@@ -235,6 +235,21 @@ void Core::handlePrepareUpload(net::Stream& s, http::BodyReader& body, const htt
         }
     }
 
+    uint64_t needed = 0, free = 0;
+    for (const auto& f : files) needed += f.dto.size;
+    if (plat::freeSpace(st.saveDir, free) && needed > free) {
+        log("Declined %s: needs %llu bytes, %llu free", sender.alias.c_str(), (unsigned long long)needed,
+            (unsigned long long)free);
+        {
+            std::lock_guard<std::mutex> lock(mutex_);
+            notices_.push_back(util::format("Declined files from %s: they need %s but only %s is free",
+                                            sender.alias.c_str(), util::formatSize(needed).c_str(),
+                                            util::formatSize(free).c_str()));
+        }
+        http::writeJsonError(s, 500, "Not enough storage space on the receiver", keepAlive);
+        return;
+    }
+
     uint64_t revision;
     {
         std::lock_guard<std::mutex> lock(mutex_);
@@ -398,7 +413,13 @@ void Core::handleUpload(net::Stream& s, http::BodyReader& body, const http::Requ
         std::string rel = util::sanitizeRelativePath(file->dto.fileName);
         dest = util::uniquePath(util::joinPath(root, rel));
         util::makeDirs(util::parentPath(dest));
-        out = fopen(dest.c_str(), "wb");
+        // FAT32 caps plain files just under 4 GB.
+        if (file->dto.size >= 0xFFFFFFFFull && plat::createLargeFile(dest)) {
+            log("Created %s as a large file", dest.c_str());
+            out = fopen(dest.c_str(), "r+b");
+        } else {
+            out = fopen(dest.c_str(), "wb");
+        }
         if (!out) {
             file->state = FileState::Failed;
             file->error = "could not create file";

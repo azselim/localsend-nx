@@ -157,11 +157,27 @@ int main(int argc, char** argv) {
     framebufferMakeLinear(&fb);
     core.log("Framebuffer ready");
 
+    // Keeps the server and transfers running behind the HOME menu. Applet mode is always suspended there.
+    if (appletGetAppletType() == AppletType_Application) {
+        Result rc = appletSetFocusHandlingMode(AppletFocusHandlingMode_NoSuspend);
+        core.log("Background mode 0x%x", rc);
+    }
+
     ui::RepeatTracker repeat;
     bool keepAwake = false;
     bool firstFrame = true;
 
     while (appletMainLoop() && !app.exitRequested()) {
+        if (appletGetFocusState() != AppletFocusState_InFocus) {
+            app.update(ui::Input{}, plat::nowMs());
+            bool busy = app.transferActive();
+            if (busy != keepAwake) {
+                plat::setKeepAwake(busy);
+                keepAwake = busy;
+            }
+            plat::sleepMs(50);
+            continue;
+        }
         padUpdate(&pad);
         ui::Input in;
         in.held = mapButtons(padGetButtons(&pad));
