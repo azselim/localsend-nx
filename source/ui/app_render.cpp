@@ -146,14 +146,23 @@ void App::renderDeviceCard(Canvas& c, const ls::Device& d, int x, int y, int w, 
     c.fillRoundRect(x, y, w, h, 18, focused ? theme::surfaceHigh : theme::surface);
     if (focused) drawFocusRing(c, x, y, w, h, 18);
     float icx = float(x + 46), icy = float(y + h / 2);
-    c.fillCircle(icx, icy, 28, theme::primaryContainer);
-    drawIcon(c, deviceIcon(d.info.deviceType), icx, icy, 34, theme::onPrimaryContainer);
-    font_.draw(c, x + 92, y + 12, d.info.alias, 24, theme::text, true, w - 120);
+    c.fillCircle(icx, icy, 28, d.online ? theme::primaryContainer : theme::surfaceHigh);
+    drawIcon(c, deviceIcon(d.info.deviceType), icx, icy, 34, d.online ? theme::onPrimaryContainer : theme::textFaint);
+    font_.draw(c, x + 92, y + 12, d.info.alias, 24, d.online ? theme::text : theme::textDim, true, w - 180);
+
+    float hx = float(x + w - 44), hy = float(y + h / 2);
+    if (d.favorite) drawIcon(c, Icon::Heart, hx, hy, 30, theme::danger);
+    else drawIcon(c, Icon::HeartOutline, hx, hy, 30, theme::textFaint);
+    ls::Device dev = d;
+    hit(Rect{x + w - 80, y, 80, h}, [this, dev] {
+        core_.setFavorite(dev, !dev.favorite);
+        toast(dev.favorite ? dev.info.alias + " removed from favorites" : dev.info.alias + " added to favorites");
+    });
 
     int tx = x + 92, ty = y + 48;
     std::vector<std::string> tags = {"#" + util::ipSuffix(d.ip)};
     if (!d.info.deviceModel.empty()) tags.push_back(d.info.deviceModel);
-    tags.push_back(d.info.https ? "HTTPS" : "HTTP");
+    tags.push_back(d.online ? (d.info.https ? "HTTPS" : "HTTP") : "Not seen yet");
     for (const auto& tag : tags) {
         int tw = font_.measure(tag, 16) + 20;
         c.fillRoundRect(tx, ty, tw, 26, 8, focused ? theme::outline : theme::surfaceHigh);
@@ -206,7 +215,7 @@ void App::renderSendTab(Canvas& c) {
         if (folders > 0) summary += util::format(folders == 1 ? "  \xC2\xB7  %d folder" : "  \xC2\xB7  %d folders", folders);
         font_.draw(c, x0 + 24, y + 14, summary, 24, theme::text, true);
         font_.draw(c, x0 + 24, y + 52, names, 19, theme::textDim, false, w - 200);
-        drawButtonGlyph(c, font_, x0 + w - 110, y + h / 2, 'X', 26);
+        if (focused) drawButtonGlyph(c, font_, x0 + w - 110, y + h / 2, 'A', 26);
         font_.draw(c, x0 + w - 90, y + h / 2 - font_.lineHeight(20) / 2, "Edit", 20, theme::textDim);
         hit(Rect{x0, y, w, h}, [this] {
             editorOpen_ = true;
@@ -250,7 +259,6 @@ void App::renderSendTab(Canvas& c) {
         int ry = listY + int(i) * rowH - deviceList_.scroll;
         if (ry + rowH < listY - 6 || ry > listY + listH) continue;
         bool focused = !railFocus_ && sendRow_ == firstDevice + int(i);
-        renderDeviceCard(c, devices_[i], x0, ry, w, rowH - 12, focused);
         ls::Device dev = devices_[i];
         int row = firstDevice + int(i);
         hit(Rect{x0, std::max(ry, listY), w, rowH - 12}, [this, dev, row, i] {
@@ -259,6 +267,7 @@ void App::renderSendTab(Canvas& c) {
             deviceList_.focus = int(i);
             sendTo(dev);
         });
+        renderDeviceCard(c, devices_[i], x0, ry, w, rowH - 12, focused);
     }
     c.popClip();
 }

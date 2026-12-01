@@ -26,6 +26,9 @@ struct Device {
     DeviceInfo info;
     std::string ip;
     uint64_t lastSeenMs = 0;
+    bool favorite = false;
+    // False for a favorite that has not been seen since startup; it is shown from its last known details.
+    bool online = true;
 };
 
 enum class FileState { Queued, Skipped, Transferring, Done, Failed };
@@ -112,7 +115,9 @@ public:
     DeviceInfo self() const;
     NetworkStatus networkStatus() const;
 
+    // Favorites first (including offline ones), then other devices in the order they were found.
     std::vector<Device> devices() const;
+    void setFavorite(const Device& device, bool favorite);
     // Clears the device list (optionally) and announces this device again.
     void refreshDevices(bool clear);
     // Probes every host of the local subnet, for networks without multicast.
@@ -169,6 +174,7 @@ private:
     void handleDatagram(const char* data, size_t len, const std::string& fromIp);
     void queueRegister(const RegisterJob& job);
     void scheduleAnnouncements();
+    void probeFavorites();
 
     // Sending
     void sendLoop();

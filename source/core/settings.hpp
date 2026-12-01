@@ -2,8 +2,20 @@
 
 #include <cstdint>
 #include <string>
+#include <vector>
 
 namespace ls {
+
+// Last known details of a favorite device, so it can be shown and reached while discovery misses it.
+struct FavoriteDevice {
+    std::string fingerprint;
+    std::string alias;
+    std::string ip;
+    uint16_t port = 53317;
+    bool https = true;
+    std::string deviceModel;
+    std::string deviceType;
+};
 
 struct Settings {
     std::string alias;
@@ -15,6 +27,7 @@ struct Settings {
     // Subfolder for received files: "none", "sender" or "date".
     std::string saveSubfolder = "none";
     bool debugLog = false;
+    std::vector<FavoriteDevice> favorites;
 
     bool load(const std::string& path);
     bool save(const std::string& path) const;

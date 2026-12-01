@@ -128,6 +128,19 @@ int main(int argc, char** argv) {
     s.alias = "Mystic Pineapple";
     s.port = 53340;
     s.quickSave = false;
+    s.favorites.clear();
+    ls::FavoriteDevice pixel;
+    pixel.fingerprint = "BBBB";
+    pixel.alias = "Pixel 8";
+    pixel.ip = "127.0.0.1";
+    s.favorites.push_back(pixel);
+    ls::FavoriteDevice deck;
+    deck.fingerprint = "EEEE";
+    deck.alias = "Steam Deck";
+    deck.ip = "192.168.86.41";
+    deck.deviceModel = "Linux";
+    deck.deviceType = "desktop";
+    s.favorites.push_back(deck);
     core.applySettings(s);
 
     ui::Font font;

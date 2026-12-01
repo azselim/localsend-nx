@@ -19,6 +19,20 @@ bool Settings::load(const std::string& path) {
     saveDir = v["saveDir"].asString(saveDir);
     saveSubfolder = v["saveSubfolder"].asString(saveSubfolder);
     debugLog = v["debugLog"].asBool(debugLog);
+    favorites.clear();
+    for (const auto& f : v["favorites"].elements()) {
+        FavoriteDevice fav;
+        fav.fingerprint = f["fingerprint"].asString("");
+        if (fav.fingerprint.empty()) continue;
+        fav.alias = f["alias"].asString("");
+        fav.ip = f["ip"].asString("");
+        int64_t fp = f["port"].asInt(fav.port);
+        if (fp > 0 && fp < 65536) fav.port = uint16_t(fp);
+        fav.https = f["https"].asBool(true);
+        fav.deviceModel = f["deviceModel"].asString("");
+        fav.deviceType = f["deviceType"].asString("");
+        favorites.push_back(fav);
+    }
     return true;
 }
 
@@ -32,6 +46,19 @@ bool Settings::save(const std::string& path) const {
     v.set("saveDir", saveDir);
     v.set("saveSubfolder", saveSubfolder);
     v.set("debugLog", debugLog);
+    json::Value favs = json::Value::array();
+    for (const auto& f : favorites) {
+        json::Value fv = json::Value::object();
+        fv.set("fingerprint", f.fingerprint);
+        fv.set("alias", f.alias);
+        fv.set("ip", f.ip);
+        fv.set("port", int(f.port));
+        fv.set("https", f.https);
+        fv.set("deviceModel", f.deviceModel);
+        fv.set("deviceType", f.deviceType);
+        favs.push(fv);
+    }
+    v.set("favorites", favs);
     util::makeDirs(util::parentPath(path));
     return util::writeFileAtomic(path, v.dump());
 }

@@ -176,6 +176,28 @@ void drawIcon(Canvas& c, Icon icon, float cx, float cy, float s, Color col, floa
             c.line(cx + s * 0.18f - t / 2, cy - s * 0.06f, cx + s * 0.18f - t / 2, cy, t, col);
             break;
         }
+        case Icon::Heart:
+        case Icon::HeartOutline: {
+            // Classic parametric heart curve, scaled from its 32 unit width.
+            constexpr int n = 48;
+            float pts[n * 2];
+            for (int i = 0; i < n; i++) {
+                float a = float(i) * 2.0f * kPi / float(n);
+                float hx = 16.0f * std::pow(std::sin(a), 3.0f);
+                float hy = 13.0f * std::cos(a) - 5.0f * std::cos(2 * a) - 2.0f * std::cos(3 * a) - std::cos(4 * a);
+                pts[i * 2] = cx + hx * s / 40.0f;
+                pts[i * 2 + 1] = cy - (hy + 2.0f) * s / 40.0f;
+            }
+            if (icon == Icon::Heart) {
+                c.fillPolygon(pts, n, col);
+            } else {
+                for (int i = 0; i < n; i++) {
+                    int j = (i + 1) % n;
+                    c.line(pts[i * 2], pts[i * 2 + 1], pts[j * 2], pts[j * 2 + 1], t, col);
+                }
+            }
+            break;
+        }
         case Icon::Up: {
             c.line(cx, cy + s * 0.3f, cx, cy - s * 0.28f, t, col);
             c.line(cx - s * 0.22f, cy - s * 0.06f, cx, cy - s * 0.3f, t, col);

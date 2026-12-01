@@ -1,5 +1,6 @@
 #include "core.hpp"
 
+#include <algorithm>
 #include <cstdarg>
 #include <cstdio>
 
@@ -66,6 +67,7 @@ bool Core::start(std::string* error) {
 
     discoveryThread_.start([this] { discoveryLoop(); });
     registerThread_.start([this] { registerLoop(); });
+    probeFavorites();
     return true;
 }
 
@@ -141,13 +143,88 @@ NetworkStatus Core::networkStatus() const {
 
 std::vector<Device> Core::devices() const {
     std::lock_guard<std::mutex> lock(mutex_);
-    return devices_;
+    std::vector<Device> out;
+    std::vector<bool> used(devices_.size(), false);
+    for (const auto& fav : settings_.favorites) {
+        Device d;
+        bool found = false;
+        for (size_t i = 0; i < devices_.size(); i++) {
+            if (!used[i] && util::iequals(devices_[i].info.fingerprint, fav.fingerprint)) {
+                d = devices_[i];
+                used[i] = found = true;
+                break;
+            }
+        }
+        if (!found) {
+            d.info.alias = fav.alias;
+            d.info.fingerprint = fav.fingerprint;
+            d.info.port = fav.port;
+            d.info.https = fav.https;
+            d.info.deviceModel = fav.deviceModel;
+            d.info.deviceType = parseDeviceType(fav.deviceType);
+            d.ip = fav.ip;
+            d.online = false;
+        }
+        d.favorite = true;
+        out.push_back(d);
+    }
+    for (size_t i = 0; i < devices_.size(); i++) {
+        if (!used[i]) out.push_back(devices_[i]);
+    }
+    return out;
+}
+
+void Core::setFavorite(const Device& device, bool favorite) {
+    if (device.info.fingerprint.empty()) return;
+    Settings s = settings();
+    auto& favs = s.favorites;
+    favs.erase(std::remove_if(favs.begin(), favs.end(),
+                              [&](const FavoriteDevice& f) { return util::iequals(f.fingerprint, device.info.fingerprint); }),
+               favs.end());
+    if (favorite) {
+        FavoriteDevice f;
+        f.fingerprint = device.info.fingerprint;
+        f.alias = device.info.alias;
+        f.ip = device.ip;
+        f.port = device.info.port;
+        f.https = device.info.https;
+        f.deviceModel = device.info.deviceModel;
+        f.deviceType = deviceTypeName(device.info.deviceType);
+        favs.push_back(f);
+    }
+    applySettings(s);
+}
+
+void Core::probeFavorites() {
+    for (const auto& fav : settings().favorites) {
+        if (fav.ip.empty()) continue;
+        RegisterJob job;
+        job.ip = fav.ip;
+        job.port = fav.port;
+        job.https = fav.https;
+        if (fav.https) job.fingerprint = fav.fingerprint;
+        queueRegister(job);
+    }
 }
 
 void Core::addDevice(const DeviceInfo& info, const std::string& ip) {
     if (info.fingerprint == tls::fingerprint()) return;
     {
         std::lock_guard<std::mutex> lock(mutex_);
+        // Keep a favorite's last known details current so it stays reachable when discovery misses it.
+        for (auto& fav : settings_.favorites) {
+            if (!util::iequals(fav.fingerprint, info.fingerprint)) continue;
+            if (fav.ip != ip || fav.port != info.port || fav.https != info.https || fav.alias != info.alias ||
+                fav.deviceModel != info.deviceModel) {
+                fav.ip = ip;
+                fav.port = info.port;
+                fav.https = info.https;
+                fav.alias = info.alias;
+                fav.deviceModel = info.deviceModel;
+                fav.deviceType = deviceTypeName(info.deviceType);
+                settings_.save(settingsPath());
+            }
+        }
         for (auto& d : devices_) {
             bool same = !info.fingerprint.empty() ? util::iequals(d.info.fingerprint, info.fingerprint) : (d.ip == ip && d.info.port == info.port);
             if (same) {
@@ -172,6 +249,7 @@ void Core::refreshDevices(bool clear) {
         devices_.clear();
     }
     scheduleAnnouncements();
+    probeFavorites();
 }
 
 std::vector<std::string> Core::logLines() const {

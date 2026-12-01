@@ -543,9 +543,17 @@ std::vector<App::Hint> App::hints() {
             } else if (railFocus_) {
                 h.push_back({'A', "Open", [this] { railFocus_ = false; }});
             } else if (tab_ == Tab::Send) {
-                bool onDevice = sendRow_ >= (selection_.empty() ? 1 : 2);
+                int deviceIndex = sendRow_ - (selection_.empty() ? 1 : 2);
+                bool onDevice = deviceIndex >= 0 && deviceIndex < int(devices_.size());
                 h.push_back({'A', onDevice ? "Send" : "Select", [this] { activateSendFocus(); }});
-                if (!selection_.empty()) {
+                if (onDevice) {
+                    ls::Device dev = devices_[size_t(deviceIndex)];
+                    h.push_back({'X', dev.favorite ? "Unfavorite" : "Favorite", [this, dev] {
+                                     core_.setFavorite(dev, !dev.favorite);
+                                     toast(dev.favorite ? dev.info.alias + " removed from favorites"
+                                                        : dev.info.alias + " added to favorites");
+                                 }});
+                } else if (!selection_.empty()) {
                     h.push_back({'X', "Edit selection", [this] {
                                      editorOpen_ = true;
                                      editorList_ = ListView();
