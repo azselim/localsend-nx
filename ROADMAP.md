@@ -19,6 +19,17 @@
 - Image previews in the file browser, the selection editor and History.
 - Translations: Spanish, French, German and Japanese, following the console language.
 
+## Match the official app's layout
+
+These already work, but are reached differently than in the official app.
+
+- **Multiple recipients**: a send mode menu next to "Nearby devices" (Single recipient, Multiple recipients, Share via
+  link), instead of marking devices with Y.
+- **Share via link**: an entry in that send mode menu, instead of the "Share link" button on the selection card.
+- **Receive via link**: a "Receive via link" button under the device name on the Receive tab, instead of the
+  "From a browser" pill in the corner.
+- **History**: a clock icon in the Receive tab's top corner, instead of the "History" pill.
+
 ## Ideas
 
 - Image previews in the incoming request dialog. Official senders don't include thumbnails before the request is
