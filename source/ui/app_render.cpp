@@ -553,8 +553,8 @@ void App::renderBrowser(Canvas& c) {
     int listY = 122, listH = kContentH - listY - 10, rowH = 60;
     browserList_.layout(int(entries_.size()), rowH, listH);
     if (!browserError_.empty() || entries_.empty()) {
-        std::string empty = picking      ? "No folders inside. Press X to save here."
-                            : folderMode ? "No folders inside. Press X to choose this one."
+        std::string empty = picking      ? "This folder is empty. Press X to save here."
+                            : folderMode ? "This folder is empty. Press X to choose it."
                                          : "This folder is empty";
         font_.drawCentered(c, x0 + w / 2, listY + 80, browserError_.empty() ? empty : browserError_, 22, theme::textDim);
         return;
@@ -570,10 +570,16 @@ void App::renderBrowser(Canvas& c) {
         int h = rowH - 6;
         if (focused) c.fillRoundRect(x0, y, w, h, 12, theme::surfaceHigh);
         else if (selected) c.fillRoundRect(x0, y, w, h, 12, theme::surface);
+        // Folder modes still list files for context, but they cannot be picked.
+        bool disabled = folderMode && !e.dir;
         if (e.dir) drawIcon(c, Icon::Folder, float(x0 + 30), float(y + h / 2), 32, theme::primary);
-        else drawIcon(c, fileIcon(util::mimeType(e.name)), float(x0 + 30), float(y + h / 2), 30, theme::textDim);
-        font_.draw(c, x0 + 62, y + h / 2 - font_.lineHeight(21) / 2, e.name, 21, theme::text, false, w - 300);
+        else drawIcon(c, fileIcon(util::mimeType(e.name)), float(x0 + 30), float(y + h / 2), 30, disabled ? theme::textFaint : theme::textDim);
+        font_.draw(c, x0 + 62, y + h / 2 - font_.lineHeight(21) / 2, e.name, 21, disabled ? theme::textFaint : theme::text, false, w - 300);
         int index = int(i);
+        if (disabled) {
+            font_.drawRight(c, x0 + w - 64, y + h / 2 - font_.lineHeight(18) / 2, util::formatSize(e.size), 18, theme::textFaint);
+            continue;
+        }
         if (picking) {
             hit(Rect{x0, std::max(y, listY), w, h}, [this, index] {
                 browserList_.focus = index;

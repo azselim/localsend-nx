@@ -346,7 +346,6 @@ void App::loadDirectory(const std::string& path) {
         struct stat st;
         if (stat(entry.path.c_str(), &st) != 0) continue;
         entry.dir = S_ISDIR(st.st_mode);
-        if (!entry.dir && browserMode_ != BrowserMode::Files) continue;
         entry.size = entry.dir ? 0 : uint64_t(st.st_size);
         entries_.push_back(entry);
     }
@@ -376,7 +375,7 @@ void App::browserActivate() {
     if (browserList_.focus < 0 || browserList_.focus >= int(entries_.size())) return;
     BrowserEntry e = entries_[size_t(browserList_.focus)];
     if (e.dir) loadDirectory(e.path);
-    else browserToggle(e);
+    else if (browserMode_ == BrowserMode::Files) browserToggle(e);
 }
 
 void App::browserBack() {
@@ -489,7 +488,7 @@ std::vector<App::Hint> App::hints() {
         case Ctx::Browser: {
             bool onDir = browserList_.focus < int(entries_.size()) && entries_[size_t(browserList_.focus)].dir;
             if (browserMode_ == BrowserMode::SaveFolder) {
-                if (!entries_.empty()) h.push_back({'A', "Open", [this] { browserActivate(); }});
+                if (onDir) h.push_back({'A', "Open", [this] { browserActivate(); }});
                 h.push_back({'X', "Save here", [this] { chooseSaveFolder(); }});
                 h.push_back({'Y', "New folder", [this] { createFolder(); }});
                 h.push_back({'B', "Back", [this] { browserBack(); }});
@@ -497,7 +496,7 @@ std::vector<App::Hint> App::hints() {
                 break;
             }
             if (browserMode_ == BrowserMode::Folders) {
-                if (!entries_.empty()) {
+                if (onDir) {
                     h.push_back({'A', "Open", [this] { browserActivate(); }});
                     h.push_back({'Y', "Select folder", [this] {
                                      if (browserList_.focus < int(entries_.size())) browserToggle(entries_[size_t(browserList_.focus)]);
