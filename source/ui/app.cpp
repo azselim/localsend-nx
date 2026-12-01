@@ -109,6 +109,7 @@ void App::refreshSnapshots() {
         editorOpen_ = false;
     }
     settings_ = core_.settings();
+    share_ = core_.share();
     network_ = core_.networkStatus();
     self_ = core_.self();
     ls::ReceivedMessage m;
@@ -133,6 +134,8 @@ App::Ctx App::context() const {
     }
     if (outgoing_.state != ls::OutgoingState::Idle) return Ctx::SendProgress;
     if (!messages_.empty()) return Ctx::Message;
+    if (share_.active) return Ctx::Share;
+    if (webReceiveOpen_) return Ctx::WebReceive;
     if (browserOpen_) return Ctx::Browser;
     if (albumOpen_) return Ctx::Album;
     if (historyOpen_) return Ctx::History;
@@ -686,6 +689,8 @@ std::vector<App::Hint> App::hints() {
         }
         case Ctx::Album: albumHints(h); break;
         case Ctx::History: historyHints(h); break;
+        case Ctx::Share: shareHints(h); break;
+        case Ctx::WebReceive: h.push_back({'B', "Back", [this] { webReceiveOpen_ = false; }}); break;
         case Ctx::Log:
             h.push_back({'Y', "Reload", [this] { openLog(); }});
             h.push_back({'B', "Back", [this] { logOpen_ = false; }});
@@ -704,6 +709,7 @@ std::vector<App::Hint> App::hints() {
             if (tab_ == Tab::Receive) {
                 h.push_back({'Y', std::string("Quick Save: ") + quickSaveLabel(settings_.quickSave), [this] { toggleQuickSave(); }});
                 h.push_back({'X', "History", [this] { openHistory(); }});
+                h.push_back({'-', "From a browser", [this] { webReceiveOpen_ = true; }});
             } else if (railFocus_) {
                 h.push_back({'A', "Open", [this] { railFocus_ = false; }});
             } else if (tab_ == Tab::Send) {
@@ -722,6 +728,8 @@ std::vector<App::Hint> App::hints() {
                                      toast(dev.favorite ? dev.info.alias + " removed from favorites"
                                                         : dev.info.alias + " added to favorites");
                                  }});
+                } else if (sendRow_ == 1 && !selection_.empty()) {
+                    h.push_back({'X', "Share via link", [this] { shareSelection(); }});
                 } else if (!selection_.empty()) {
                     h.push_back({'X', "Edit selection", [this] {
                                      editorOpen_ = true;
@@ -778,6 +786,11 @@ void App::navigate(const Input& in) {
             if (in.down & (BtnR | BtnZR)) albumMove(0, 3);
             if (in.scroll != 0) albumScroll_.scroll = std::max(0, std::min(albumScroll_.maxScroll(), albumScroll_.scroll + int(in.scroll * 16)));
             break;
+        case Ctx::Share:
+            if (dx < 0) visitorButton_ = 0;
+            if (dx > 0) visitorButton_ = 1;
+            break;
+        case Ctx::WebReceive: break;
         case Ctx::Log:
             logScroll_.scroll = std::max(0, std::min(logScroll_.maxScroll(), logScroll_.scroll + dy * logScroll_.rowH * 2 + int(in.scroll * 14)));
             if (in.down & (BtnL | BtnZL)) logScroll_.scroll = std::max(0, logScroll_.scroll - logScroll_.viewH);

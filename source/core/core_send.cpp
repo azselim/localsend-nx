@@ -37,17 +37,7 @@ static void collectFiles(const std::string& path, const std::string& relName, st
     out.push_back(std::move(f));
 }
 
-bool Core::startSend(const Device& target, const std::vector<SendItem>& items, std::string* error) {
-    {
-        std::lock_guard<std::mutex> lock(mutex_);
-        if (outgoing_.state == OutgoingState::Waiting || outgoing_.state == OutgoingState::NeedPin ||
-            outgoing_.state == OutgoingState::Sending) {
-            if (error) *error = "A transfer is already running.";
-            return false;
-        }
-    }
-    sendThread_.join();
-
+std::vector<TransferFile> Core::buildTransferFiles(const std::vector<SendItem>& items) {
     std::vector<TransferFile> files;
     for (const auto& item : items) {
         if (item.isText) {
@@ -66,6 +56,21 @@ bool Core::startSend(const Device& target, const std::vector<SendItem>& items, s
             collectFiles(item.path, util::baseName(item.path), files, 0);
         }
     }
+    return files;
+}
+
+bool Core::startSend(const Device& target, const std::vector<SendItem>& items, std::string* error) {
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        if (outgoing_.state == OutgoingState::Waiting || outgoing_.state == OutgoingState::NeedPin ||
+            outgoing_.state == OutgoingState::Sending) {
+            if (error) *error = "A transfer is already running.";
+            return false;
+        }
+    }
+    sendThread_.join();
+
+    std::vector<TransferFile> files = buildTransferFiles(items);
     if (files.empty()) {
         if (error) *error = "Nothing to send.";
         return false;

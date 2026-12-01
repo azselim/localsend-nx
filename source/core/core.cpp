@@ -126,6 +126,7 @@ DeviceInfo Core::self() const {
         info.alias = settings_.alias;
         info.port = settings_.port;
         info.https = settings_.encryption;
+        info.download = share_.active;
     }
     info.version = kProtocolVersion;
     info.deviceModel = plat::deviceModel();
@@ -135,7 +136,6 @@ DeviceInfo Core::self() const {
     info.deviceType = DeviceType::Desktop;
 #endif
     info.fingerprint = tls::fingerprint();
-    info.download = false;
     return info;
 }
 

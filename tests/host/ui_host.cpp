@@ -410,6 +410,35 @@ int main(int argc, char** argv) {
         core.applySettings(qs);
     }
 
+    // Share via link, with a browser asking to download.
+    {
+        std::vector<ls::SendItem> shareItems = {file, text};
+        core.startShare(shareItems, &error);
+        frame(app);
+        savePng(outDir + "/12-share.png");
+        plat::Thread visitor;
+        visitor.start([] {
+            http::ClientRequest req;
+            req.host = "127.0.0.1";
+            req.port = 53340;
+            req.target = ls::kApiPrepareDownload;
+            req.responseTimeoutMs = 10000;
+            http::send(req);
+        });
+        plat::sleepMs(300);
+        frame(app);
+        savePng(outDir + "/12b-share-visitor.png");
+        press(app, ui::BtnA);
+        visitor.join();
+        frame(app);
+        savePng(outDir + "/12c-share-allowed.png");
+        press(app, ui::BtnB);
+        app.setTab(ui::App::Tab::Receive);
+        press(app, ui::BtnMinus);
+        savePng(outDir + "/13-web-receive.png");
+        press(app, ui::BtnB);
+    }
+
     app.setTab(ui::App::Tab::Receive);
     press(app, ui::BtnX);
     press(app, ui::BtnDown);

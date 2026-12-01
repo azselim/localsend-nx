@@ -170,6 +170,14 @@ void Core::handleRequest(net::Stream& s, http::BodyReader& body, const http::Req
         handlePrepareUpload(s, body, req, ip, keepAlive);
     } else if (path == kApiUpload && req.method == "POST") {
         handleUpload(s, body, req, ip, keepAlive);
+    } else if ((path == "/" || path == "/index.html") && req.method == "GET") {
+        body.drain();
+        handleWebPage(s, keepAlive);
+    } else if (path == kApiPrepareDownload && req.method == "POST") {
+        handlePrepareDownload(s, body, req, ip, keepAlive);
+    } else if (path == kApiDownload && req.method == "GET") {
+        body.drain();
+        handleDownload(s, req, ip, keepAlive);
     } else if (path == kApiCancel && req.method == "POST") {
         body.drain();
         handleCancel(req);

@@ -17,6 +17,8 @@ constexpr const char* kApiInfo = "/api/localsend/v2/info";
 constexpr const char* kApiPrepareUpload = "/api/localsend/v2/prepare-upload";
 constexpr const char* kApiUpload = "/api/localsend/v2/upload";
 constexpr const char* kApiCancel = "/api/localsend/v2/cancel";
+constexpr const char* kApiPrepareDownload = "/api/localsend/v2/prepare-download";
+constexpr const char* kApiDownload = "/api/localsend/v2/download";
 
 enum class DeviceType { Mobile, Desktop, Web, Headless, Server };
 

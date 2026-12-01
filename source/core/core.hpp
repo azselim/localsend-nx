@@ -82,6 +82,26 @@ struct Outgoing {
     uint64_t revision = 0;
 };
 
+enum class VisitorState { Pending, Allowed, Denied };
+
+// A web browser that opened the share link.
+struct ShareVisitor {
+    std::string ip;
+    VisitorState state = VisitorState::Pending;
+    int downloads = 0;
+};
+
+// Files offered to web browsers through the download API ("share via link").
+struct Share {
+    bool active = false;
+    std::string sessionId;
+    std::vector<TransferFile> files;  // left empty in Core::share() snapshots
+    size_t fileCount = 0;
+    uint64_t totalBytes = 0;
+    std::vector<ShareVisitor> visitors;
+    uint64_t revision = 0;
+};
+
 struct SendItem {
     std::string path;  // file or folder
     std::string text;
@@ -156,6 +176,14 @@ public:
     void cancelSend();
     void closeOutgoing();
 
+    // Share via link: browsers on the network can download the items after the user allows them.
+    bool startShare(const std::vector<SendItem>& items, std::string* error);
+    void stopShare();
+    Share share() const;
+    void decideVisitor(const std::string& ip, bool allow);
+    // Address to open in a browser, for both sharing and receiving from a browser.
+    std::string webAddress() const;
+
     std::vector<std::string> logLines() const;
     void log(const char* fmt, ...) __attribute__((format(printf, 2, 3)));
 
@@ -192,6 +220,10 @@ private:
     void handlePrepareUpload(net::Stream& s, http::BodyReader& body, const http::Request& req, const std::string& ip, bool& keepAlive);
     void handleUpload(net::Stream& s, http::BodyReader& body, const http::Request& req, const std::string& ip, bool& keepAlive);
     void handleCancel(const http::Request& req);
+    void handleWebPage(net::Stream& s, bool& keepAlive);
+    void handlePrepareDownload(net::Stream& s, http::BodyReader& body, const http::Request& req, const std::string& ip, bool& keepAlive);
+    void handleDownload(net::Stream& s, const http::Request& req, const std::string& ip, bool& keepAlive);
+    static std::vector<TransferFile> buildTransferFiles(const std::vector<SendItem>& items);
     void updateIncomingFinished();
 
     // Discovery
@@ -233,6 +265,7 @@ private:
 
     Incoming incoming_;
     int decision_ = 0;
+    Share share_;
     std::deque<ReceivedMessage> messages_;
     std::deque<std::string> notices_;
 

@@ -89,6 +89,37 @@ int main(int argc, char** argv) {
     fflush(stdout);
 
     std::string mode = argv[1];
+    if (mode == "share" && argc >= 3) {
+        // Shares the given files or text: items with the web page; visitors are allowed unless LSNX_DECLINE is set.
+        std::vector<ls::SendItem> items;
+        for (int i = 2; i < argc; i++) {
+            ls::SendItem item;
+            if (strncmp(argv[i], "text:", 5) == 0) {
+                item.isText = true;
+                item.text = argv[i] + 5;
+            } else {
+                item.path = argv[i];
+            }
+            items.push_back(item);
+        }
+        if (!core.startShare(items, &error)) {
+            fprintf(stderr, "share failed: %s\n", error.c_str());
+            return 1;
+        }
+        printf("SHARING at %s\n", core.webAddress().c_str());
+        fflush(stdout);
+        while (!g_quit) {
+            for (const auto& v : core.share().visitors) {
+                if (v.state != ls::VisitorState::Pending) continue;
+                printf("VISITOR %s\n", v.ip.c_str());
+                core.decideVisitor(v.ip, !getenv("LSNX_DECLINE"));
+            }
+            fflush(stdout);
+            plat::sleepMs(100);
+        }
+        core.stop();
+        return 0;
+    }
     if (mode == "serve") {
         ls::IncomingState last = ls::IncomingState::Idle;
         size_t lastDevices = 0;

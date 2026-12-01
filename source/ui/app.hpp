@@ -54,7 +54,7 @@ public:
     void setNow(uint64_t nowMs) { now_ = nowMs; }
 
 private:
-    enum class Ctx { Tabs, IncomingRequest, ReceiveProgress, SendProgress, Message, Browser, Album, History, Log, Editor, UpdatePrompt };
+    enum class Ctx { Tabs, IncomingRequest, ReceiveProgress, SendProgress, Message, Share, WebReceive, Browser, Album, History, Log, Editor, UpdatePrompt };
 
     struct Hint {
         char button;
@@ -267,6 +267,21 @@ private:
     std::vector<bool> historyExists_;
     ListView historyList_;
     uint64_t clearHistoryUntil_ = 0;
+
+    // Share via link, and receiving from a browser
+    void shareSelection();
+    const ls::ShareVisitor* pendingVisitor() const;
+    void drawQr(Canvas& c, const std::string& text, int x, int y, int maxSize);
+    void renderWebPanel(Canvas& c, const std::string& title, const std::string& body, int& yOut);
+    void renderShare(Canvas& c);
+    void renderWebReceive(Canvas& c);
+    void shareHints(std::vector<Hint>& h);
+    ls::Share share_;
+    int visitorButton_ = 1;
+    bool webReceiveOpen_ = false;
+    std::string qrText_;
+    std::vector<bool> qrModules_;
+    int qrSize_ = 0;
 
     // Log viewer
     void openLog();

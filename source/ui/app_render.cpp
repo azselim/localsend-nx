@@ -48,6 +48,8 @@ void App::render(Canvas& c) {
         case Ctx::Album: renderAlbum(c); break;
         case Ctx::History: renderHistory(c); break;
         case Ctx::Log: renderLog(c); break;
+        case Ctx::Share: renderShare(c); break;
+        case Ctx::WebReceive: renderWebReceive(c); break;
         case Ctx::Editor: renderEditor(c); break;
         case Ctx::UpdatePrompt:
             if (incoming_.state != ls::IncomingState::Idle) renderProgress(c, true);
@@ -109,6 +111,11 @@ void App::renderReceiveTab(Canvas& c) {
     drawIcon(c, Icon::History, float(hx + 22), float(hy + 19), 22, theme::primary);
     font_.draw(c, hx + 40, hy + 19 - font_.lineHeight(18) / 2, "History", 18, theme::text);
     hit(Rect{hx, hy, hw, 38}, [this] { openHistory(); });
+    int ww = font_.measure("From a browser", 18) + 58, wx = hx - ww - 12;
+    c.fillRoundRect(wx, hy, ww, 38, 19, theme::surface);
+    drawIcon(c, Icon::Web, float(wx + 22), float(hy + 19), 22, theme::primary);
+    font_.draw(c, wx + 40, hy + 19 - font_.lineHeight(18) / 2, "From a browser", 18, theme::text);
+    hit(Rect{wx, hy, ww, 38}, [this] { webReceiveOpen_ = true; });
 
     renderLogo(c, cx, 220, 220);
     if (busy) drawSpinner(c, float(cx), 220, 128, 5, now_, theme::primary);
@@ -232,13 +239,19 @@ void App::renderSendTab(Canvas& c) {
         if (total > 0) summary += "  \xC2\xB7  " + util::formatSize(total);
         if (folders > 0) summary += util::format(folders == 1 ? "  \xC2\xB7  %d folder" : "  \xC2\xB7  %d folders", folders);
         font_.draw(c, x0 + 24, y + 14, summary, 24, theme::text, true);
-        font_.draw(c, x0 + 24, y + 52, names, 19, theme::textDim, false, w - 200);
-        if (focused) drawButtonGlyph(c, font_, x0 + w - 110, y + h / 2, 'A', 26);
-        font_.draw(c, x0 + w - 90, y + h / 2 - font_.lineHeight(20) / 2, "Edit", 20, theme::textDim);
+        font_.draw(c, x0 + 24, y + 52, names, 19, theme::textDim, false, w - 340);
         hit(Rect{x0, y, w, h}, [this] {
             editorOpen_ = true;
             editorList_ = ListView();
         });
+        // Edit and Share via link, as buttons for touch and with their controller buttons when focused.
+        int ex = x0 + w - 130, sx = x0 + w - 290;
+        if (focused) drawButtonGlyph(c, font_, ex + 14, y + h / 2, 'A', 26);
+        font_.draw(c, ex + 34, y + h / 2 - font_.lineHeight(20) / 2, "Edit", 20, theme::textDim);
+        if (focused) drawButtonGlyph(c, font_, sx + 14, y + h / 2, 'X', 26);
+        else drawIcon(c, Icon::Web, float(sx + 14), float(y + h / 2), 24, theme::primary);
+        font_.draw(c, sx + 34, y + h / 2 - font_.lineHeight(20) / 2, "Share link", 20, theme::textDim);
+        hit(Rect{sx, y, 150, h}, [this] { shareSelection(); });
         y += h + 26;
     } else {
         y += 4;
