@@ -219,6 +219,15 @@ private:
 
     // Settings tab
     ListView settingsList_;
+    enum SettingsRow {
+        RowAlias, RowLanguage, RowDiscoverable, RowQuickSave, RowRequirePin, RowPin, RowSaveDir, RowSaveSubfolder, RowPort,
+        RowEncryption, RowMulticast, RowDebugLog, RowViewLog, RowTroubleshoot, RowDevice, RowIp, RowFingerprint, RowVersion,
+    };
+    // The setting at each position of the Settings list, -1 for section headers. Filled while rendering.
+    std::vector<int> settingsRows_;
+    int settingsRowAt(int index) const {
+        return index >= 0 && index < int(settingsRows_.size()) ? settingsRows_[index] : -1;
+    }
 
     // Incoming request dialog
     int requestButton_ = 1;

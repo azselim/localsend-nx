@@ -101,8 +101,9 @@ void App::renderRail(Canvas& c) {
 void App::renderReceiveTab(Canvas& c) {
     int cx = kContentX + kContentW / 2;
     bool busy = incoming_.state == ls::IncomingState::Receiving;
+    bool ready = network_.serverRunning && !network_.ip.empty();
     // Gaps longer than a few frames mean the tab was hidden, which pauses the rotation.
-    if (network_.serverRunning && logoTickMs_ != 0 && now_ - logoTickMs_ < 200) {
+    if (ready && logoTickMs_ != 0 && now_ - logoTickMs_ < 200) {
         logoAngle_ = std::fmod(logoAngle_ + 2.0f * kPi * float(now_ - logoTickMs_) / 15000.0f, 2.0f * kPi);
     }
     logoTickMs_ = now_;
@@ -122,25 +123,20 @@ void App::renderReceiveTab(Canvas& c) {
     if (busy) drawSpinner(c, float(cx), 220, 128, 5, now_, theme::primary);
 
     font_.drawCentered(c, cx, 352, self_.alias, 50, theme::text, true, kContentW - 2 * kMargin);
-    std::string id = network_.ip.empty() ? tr("Offline") : "#" + util::ipSuffix(network_.ip);
-    font_.drawCentered(c, cx, 420, id, 30, theme::textDim);
+    if (!network_.ip.empty()) font_.drawCentered(c, cx, 420, "#" + util::ipSuffix(network_.ip), 30, theme::textDim);
 
-    std::string status;
-    Color statusColor = theme::textDim;
-    if (!network_.serverRunning) {
-        status = tr("Cannot receive: ") + (network_.serverError.empty() ? std::string(tr("server stopped")) : network_.serverError);
-        statusColor = theme::danger;
-    } else if (network_.ip.empty()) {
-        status = tr("Connect to Wi-Fi to receive files");
-        statusColor = theme::danger;
-    } else {
-        status = tr("Ready to receive");
+    // Only a problem gets a line here; when all is well the spinning logo says it.
+    if (!ready) {
+        std::string warning = !network_.serverRunning
+                                  ? tr("Cannot receive: ") + (network_.serverError.empty() ? std::string(tr("server stopped")) : network_.serverError)
+                                  : std::string(tr("Connect to Wi-Fi to receive files"));
+        int maxW = kContentW - 2 * kMargin - 80;
+        int ww = std::min(font_.measure(warning, 19), maxW) + 72, wx = cx - ww / 2, wy = 436;
+        c.fillRoundRect(wx, wy, ww, 40, 20, withAlpha(theme::danger, 40));
+        c.fillCircle(float(wx + 26), float(wy + 20), 10, theme::danger);
+        font_.drawCentered(c, wx + 26, wy + 20 - font_.lineHeight(15) / 2, "!", 15, theme::bg, true);
+        font_.draw(c, wx + 46, wy + 20 - font_.lineHeight(19) / 2, warning, 19, theme::danger, false, maxW);
     }
-    int sw = font_.measure(status, 20);
-    if (statusColor.r == theme::textDim.r && statusColor.g == theme::textDim.g) {
-        c.fillCircle(float(cx - sw / 2 - 14), 486, 5, theme::success);
-    }
-    font_.drawCentered(c, cx, 474, status, 20, statusColor, false, kContentW - 2 * kMargin);
 
     // Quick Save as a segmented control, like the official app.
     font_.drawCentered(c, cx, 522, tr("Quick Save"), 18, theme::textDim);
@@ -155,13 +151,6 @@ void App::renderReceiveTab(Canvas& c) {
                            on ? theme::onPrimaryContainer : theme::textDim, on);
         hit(Rect{bx, sy, segW, segH}, [this, mode] { setQuickSave(mode); });
     }
-
-    std::string info = util::format(tr("Port %u  \xC2\xB7  %s  \xC2\xB7  Saving to %s"), unsigned(settings_.port),
-                                    !settings_.discoverable ? tr("Hidden from other devices")
-                                    : network_.multicastOk  ? tr("Discoverable")
-                                                            : tr("Multicast unavailable"),
-                                    settings_.saveDir.c_str());
-    font_.drawCentered(c, cx, 626, info, 17, theme::textFaint, false, kContentW - 2 * kMargin);
 }
 
 void App::renderDeviceCard(Canvas& c, const ls::Device& d, int x, int y, int w, int h, bool focused) {
@@ -324,57 +313,103 @@ void App::renderSettingsTab(Canvas& c) {
     font_.draw(c, x0, 26, tr("Settings"), 34, theme::text, true);
 
     struct Row {
+        int id;
         std::string label;
         std::string value;
         int toggle; // -1 none, 0 off, 1 on
         bool info;  // read-only, drawn dimmed
     };
+    struct Section {
+        const char* title;
+        std::vector<Row> rows;
+    };
     std::string fp = self_.fingerprint.size() > 16 ? self_.fingerprint.substr(0, 16) + "\xE2\x80\xA6" : self_.fingerprint;
-    // Order must match SettingsRow in app.cpp.
-    std::vector<Row> rows = {
-        {tr("Device name"), settings_.alias, -1, false},
-        {tr("Language"), languageLabel(settings_.language), -1, false},
-        {tr("Discoverable"), "", settings_.discoverable ? 1 : 0, false},
-        {tr("Quick Save"), quickSaveLabel(settings_.quickSave), -1, false},
-        {tr("Require PIN"), "", settings_.requirePin ? 1 : 0, false},
-        {tr("PIN"), settings_.pin.empty() ? tr("Not set") : std::string(settings_.pin.size(), '*'), -1, false},
-        {tr("Save to folder"), settings_.saveDir, -1, false},
-        {tr("Subfolders"), settings_.saveSubfolder == "sender" ? tr("By sender") : settings_.saveSubfolder == "date" ? tr("By date") : tr("None"), -1, false},
-        {tr("Port"), std::to_string(settings_.port), -1, false},
-        {tr("Encryption (HTTPS)"), "", settings_.encryption ? 1 : 0, false},
-        {tr("Multicast address"), settings_.multicastGroup, -1, false},
-        {tr("Save log to file"), "", settings_.debugLog ? 1 : 0, false},
-        {tr("View log"), "", -1, false},
-        {tr("Troubleshoot"), tr("Help finding devices"), -1, false},
-        {tr("Device"), self_.deviceModel + "  \xC2\xB7  " + ls::deviceTypeName(self_.deviceType), -1, true},
-        {tr("IP address"), network_.ip.empty() ? tr("Not connected") : network_.ip, -1, true},
-        {tr("Fingerprint"), fp, -1, true},
-        {tr("Version"), "localsend-nx " APP_VERSION_STRING "  \xC2\xB7  protocol " + std::string(ls::kProtocolVersion), -1, true},
+    // Grouped like the official app's settings.
+    std::vector<Section> sections = {
+        {tr("General"), {
+            {RowLanguage, tr("Language"), languageLabel(settings_.language), -1, false},
+        }},
+        {tr("Receive"), {
+            {RowQuickSave, tr("Quick Save"), quickSaveLabel(settings_.quickSave), -1, false},
+            {RowRequirePin, tr("Require PIN"), "", settings_.requirePin ? 1 : 0, false},
+            {RowPin, tr("PIN"), settings_.pin.empty() ? tr("Not set") : std::string(settings_.pin.size(), '*'), -1, false},
+            {RowSaveDir, tr("Save to folder"), settings_.saveDir, -1, false},
+            {RowSaveSubfolder, tr("Subfolders"), settings_.saveSubfolder == "sender" ? tr("By sender") : settings_.saveSubfolder == "date" ? tr("By date") : tr("None"), -1, false},
+        }},
+        {tr("Network"), {
+            {RowAlias, tr("Device name"), settings_.alias, -1, false},
+            {RowDiscoverable, tr("Discoverable"), "", settings_.discoverable ? 1 : 0, false},
+            {RowPort, tr("Port"), std::to_string(settings_.port), -1, false},
+            {RowEncryption, tr("Encryption (HTTPS)"), "", settings_.encryption ? 1 : 0, false},
+            {RowMulticast, tr("Multicast address"), settings_.multicastGroup, -1, false},
+        }},
+        {tr("Troubleshooting"), {
+            {RowTroubleshoot, tr("Help finding devices"), "", -1, false},
+            {RowDebugLog, tr("Save log to file"), "", settings_.debugLog ? 1 : 0, false},
+            {RowViewLog, tr("View log"), "", -1, false},
+        }},
+        {tr("About"), {
+            {RowDevice, tr("Device"), self_.deviceModel + "  \xC2\xB7  " + ls::deviceTypeName(self_.deviceType), -1, true},
+            {RowIp, tr("IP address"), network_.ip.empty() ? tr("Not connected") : network_.ip, -1, true},
+            {RowFingerprint, tr("Fingerprint"), fp, -1, true},
+            {RowVersion, tr("Version"), "localsend-nx " APP_VERSION_STRING "  \xC2\xB7  protocol " + std::string(ls::kProtocolVersion), -1, true},
+        }},
     };
 
-    int listY = 92, listH = kContentH - listY - 12, rowH = 66;
-    settingsList_.layout(int(rows.size()), rowH, listH);
-    scrollArea(Rect{x0, listY, w, listH}, settingsList_);
-    c.pushClip(Rect{kContentX, listY - 6, kContentW, listH + 12});
-    for (size_t i = 0; i < rows.size(); i++) {
-        int y = listY + int(i) * rowH - settingsList_.scroll;
-        if (y + rowH < listY - 6 || y > listY + listH) continue;
-        bool focused = !railFocus_ && settingsList_.focus == int(i);
-        int h = rowH - 10;
-        c.fillRoundRect(x0, y, w, h, 14, focused ? theme::surfaceHigh : theme::surface);
-        if (focused) drawFocusRing(c, x0, y, w, h, 14);
-        font_.draw(c, x0 + 24, y + h / 2 - font_.lineHeight(22) / 2, rows[i].label, 22, rows[i].info ? theme::textDim : theme::text);
-        if (rows[i].toggle >= 0) {
-            drawToggle(c, x0 + w - 80, y + h / 2 - 16, rows[i].toggle == 1, focused);
-        } else {
-            std::string v = font_.ellipsize(rows[i].value, 20, w / 2);
-            font_.drawRight(c, x0 + w - 24, y + h / 2 - font_.lineHeight(20) / 2, v, 20, theme::textDim);
+    // Headers take a list position too, so the list scrolls them into view with their rows.
+    settingsRows_.clear();
+    std::vector<const Row*> items;
+    std::vector<const char*> titles;
+    for (const auto& s : sections) {
+        settingsRows_.push_back(-1);
+        items.push_back(nullptr);
+        titles.push_back(s.title);
+        for (const auto& r : s.rows) {
+            settingsRows_.push_back(r.id);
+            items.push_back(&r);
+            titles.push_back(nullptr);
         }
-        int row = int(i);
-        hit(Rect{x0, std::max(y, listY), w, h}, [this, row] {
+    }
+
+    int listY = 84, listH = kContentH - listY - 8, rowH = 60;
+    if (settingsRowAt(settingsList_.focus) < 0) settingsList_.focus++;
+    settingsList_.layout(int(items.size()), rowH, listH);
+    // Keep the header above the first row of a section in view.
+    if (settingsRowAt(settingsList_.focus - 1) < 0) settingsList_.scroll = std::min(settingsList_.scroll, (settingsList_.focus - 1) * rowH);
+    scrollArea(Rect{x0, listY, w, listH}, settingsList_);
+    c.pushClip(Rect{kContentX, listY, kContentW, listH});
+
+    int index = 0;
+    for (const auto& s : sections) {
+        int top = listY + index * rowH - settingsList_.scroll;
+        int n = int(s.rows.size());
+        font_.draw(c, x0 + 4, top + rowH - 8 - font_.lineHeight(20), s.title, 20, theme::text, true);
+        c.fillRoundRect(x0, top + rowH, w, n * rowH + 8, 16, theme::surface);
+        index += 1 + n;
+    }
+
+    for (size_t i = 0; i < items.size(); i++) {
+        if (!items[i]) continue;
+        const Row& r = *items[i];
+        int y = listY + int(i) * rowH - settingsList_.scroll + 4;
+        if (y + rowH < listY || y > listY + listH) continue;
+        bool focused = !railFocus_ && settingsList_.focus == int(i);
+        if (focused) {
+            c.fillRoundRect(x0 + 6, y + 2, w - 12, rowH - 4, 12, theme::surfaceHigh);
+            drawFocusRing(c, x0 + 6, y + 2, w - 12, rowH - 4, 12);
+        }
+        font_.draw(c, x0 + 26, y + rowH / 2 - font_.lineHeight(21) / 2, r.label, 21, r.info ? theme::textDim : theme::text);
+        if (r.toggle >= 0) {
+            drawToggle(c, x0 + w - 86, y + rowH / 2 - 16, r.toggle == 1, focused);
+        } else {
+            std::string v = font_.ellipsize(r.value, 20, w / 2);
+            font_.drawRight(c, x0 + w - 26, y + rowH / 2 - font_.lineHeight(20) / 2, v, 20, theme::textDim);
+        }
+        int pos = int(i), id = r.id;
+        hit(Rect{x0, std::max(y, listY), w, rowH}, [this, pos, id] {
             railFocus_ = false;
-            settingsList_.focus = row;
-            activateSetting(row);
+            settingsList_.focus = pos;
+            activateSetting(id);
         });
     }
     c.popClip();

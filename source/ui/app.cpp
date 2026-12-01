@@ -365,12 +365,6 @@ void App::activateSendFocus() {
 }
 
 // Order must match the rows in App::renderSettingsTab.
-enum SettingsRow {
-    RowAlias, RowLanguage, RowDiscoverable, RowQuickSave, RowRequirePin, RowPin, RowSaveDir, RowSaveSubfolder, RowPort, RowEncryption,
-    RowMulticast, RowDebugLog, RowViewLog, RowTroubleshoot,
-    RowDevice, RowIp, RowFingerprint, RowVersion, RowCount
-};
-
 void App::activateSetting(int row) {
     ls::Settings s = core_.settings();
     std::string value;
@@ -760,7 +754,7 @@ std::vector<App::Hint> App::hints() {
                 }
                 h.push_back({'-', tr("Add by IP"), [this] { addDeviceByIp(); }});
             } else {
-                h.push_back({'A', tr("Change"), [this] { activateSetting(settingsList_.focus); }});
+                h.push_back({'A', tr("Change"), [this] { activateSetting(settingsRowAt(settingsList_.focus)); }});
             }
             if (tab_ == Tab::Send) {
                 int deviceIndex = sendRow_ - (selection_.empty() ? 1 : 2);
@@ -851,7 +845,12 @@ void App::navigate(const Input& in) {
                 if (sendRow_ == 0 && dx) sendCol_ = std::max(0, std::min(3, sendCol_ + dx));
             } else if (tab_ == Tab::Settings) {
                 if (dx < 0) railFocus_ = true;
-                else if (dy) settingsList_.move(dy);
+                else if (dy) {
+                    // Section headers can't be focused.
+                    settingsList_.move(dy);
+                    if (settingsRowAt(settingsList_.focus) < 0) settingsList_.move(dy);
+                    if (settingsRowAt(settingsList_.focus) < 0) settingsList_.move(1);
+                }
             }
             break;
         }
