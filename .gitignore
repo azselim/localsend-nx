@@ -1,0 +1,8 @@
+build/
+build-host/
+host-data/
+*.nro
+*.elf
+*.nacp
+*.lst
+third_party/mbedtls/
