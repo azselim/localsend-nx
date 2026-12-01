@@ -170,9 +170,9 @@ void App::renderSendTab(Canvas& c) {
         const char* label;
         Icon icon;
     };
-    const Option options[] = {{"File", Icon::File}, {"Text", Icon::Text}, {"Album", Icon::Image}};
-    for (int i = 0; i < 3; i++) {
-        int ox = x0 + i * 216, oy = 66, ow = 196, oh = 116;
+    const Option options[] = {{"File", Icon::File}, {"Folder", Icon::Folder}, {"Text", Icon::Text}, {"Album", Icon::Image}};
+    for (int i = 0; i < 4; i++) {
+        int ow = std::min(196, (w - 3 * 20) / 4), ox = x0 + i * (ow + 20), oy = 66, oh = 116;
         bool focused = !railFocus_ && sendRow_ == 0 && sendCol_ == i;
         c.fillRoundRect(ox, oy, ow, oh, 18, focused ? theme::surfaceHigh : theme::surface);
         if (focused) drawFocusRing(c, ox, oy, ow, oh, 18);
@@ -527,11 +527,12 @@ void App::renderBrowser(Canvas& c) {
     hit(Rect{0, 0, kScreenW, kContentH}, nullptr);
     int x0 = kContentX + kMargin, w = kContentW - 2 * kMargin;
 
-    font_.draw(c, x0, 22, "Choose files", 32, theme::text, true);
+    bool folderMode = browserMode_ != BrowserMode::Files;
+    font_.draw(c, x0, 22, folderMode ? "Choose folders" : "Choose files", 32, theme::text, true);
     uint64_t total = 0;
     for (const auto& s : selection_) total += s.size;
-    std::string summary = selection_.empty() ? "Nothing selected"
-                                             : util::format("%zu selected  \xC2\xB7  %s", selection_.size(), util::formatSize(total).c_str());
+    std::string summary = selection_.empty() ? "Nothing selected" : util::format("%zu selected", selection_.size());
+    if (total > 0) summary += "  \xC2\xB7  " + util::formatSize(total);
     font_.drawRight(c, x0 + w, 30, summary, 20, selection_.empty() ? theme::textFaint : theme::primary);
 
     // Path with a back button.
@@ -543,7 +544,8 @@ void App::renderBrowser(Canvas& c) {
     int listY = 122, listH = kContentH - listY - 10, rowH = 60;
     browserList_.layout(int(entries_.size()), rowH, listH);
     if (!browserError_.empty() || entries_.empty()) {
-        font_.drawCentered(c, x0 + w / 2, listY + 80, browserError_.empty() ? "This folder is empty" : browserError_, 22, theme::textDim);
+        std::string empty = folderMode ? "No folders inside. Press X to choose this one." : "This folder is empty";
+        font_.drawCentered(c, x0 + w / 2, listY + 80, browserError_.empty() ? empty : browserError_, 22, theme::textDim);
         return;
     }
     scrollArea(Rect{x0, listY, w, listH}, browserList_);
@@ -561,7 +563,7 @@ void App::renderBrowser(Canvas& c) {
         else drawIcon(c, fileIcon(util::mimeType(e.name)), float(x0 + 30), float(y + h / 2), 30, theme::textDim);
         font_.draw(c, x0 + 62, y + h / 2 - font_.lineHeight(21) / 2, e.name, 21, theme::text, false, w - 300);
         font_.drawRight(c, x0 + w - 64, y + h / 2 - font_.lineHeight(18) / 2, e.dir ? "Folder" : util::formatSize(e.size), 18, theme::textFaint);
-        if (!e.dir || selected) drawCheckCircle(c, float(x0 + w - 30), float(y + h / 2), 13, selected);
+        if (!e.dir || selected || folderMode) drawCheckCircle(c, float(x0 + w - 30), float(y + h / 2), 13, selected);
         int index = int(i);
         // Tapping the check mark selects; tapping elsewhere opens folders or selects files.
         hit(Rect{x0, std::max(y, listY), w - 64, h}, [this, index] {

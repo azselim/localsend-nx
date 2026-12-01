@@ -169,6 +169,12 @@ int main(int argc, char** argv) {
     savePng(outDir + "/4-browser.png");
     press(app, ui::BtnPlus);
 
+    app.openBrowser(getenv("LSNX_BROWSE") ? getenv("LSNX_BROWSE") : "/tmp", ui::App::BrowserMode::Folders);
+    press(app, ui::BtnY);
+    frame(app);
+    savePng(outDir + "/4b-browser-folders.png");
+    press(app, ui::BtnPlus);
+
     app.setTab(ui::App::Tab::Settings);
     press(app, ui::BtnDown);
     press(app, ui::BtnLeft);

@@ -210,7 +210,8 @@ void App::activateSendFocus() {
     bool hasSelection = !selection_.empty();
     if (sendRow_ == 0) {
         if (sendCol_ == 0) openBrowser(lastBrowserPath_);
-        else if (sendCol_ == 1) enterText();
+        else if (sendCol_ == 1) openBrowser(lastBrowserPath_, BrowserMode::Folders);
+        else if (sendCol_ == 2) enterText();
         else openBrowser(util::isDirectory(kAlbumPath) ? kAlbumPath : kBrowseRoot);
     } else if (hasSelection && sendRow_ == 1) {
         editorOpen_ = true;
@@ -290,9 +291,22 @@ void App::activateSetting(int row) {
     }
 }
 
-void App::openBrowser(const std::string& path) {
+void App::openBrowser(const std::string& path, BrowserMode mode) {
     browserOpen_ = true;
+    browserMode_ = mode;
     loadDirectory(util::isDirectory(path) ? path : std::string(kBrowseRoot));
+}
+
+void App::selectCurrentFolder() {
+    if (browserPath_ == kBrowseRoot) {
+        toast("Open a folder first, or pick one from the list");
+        return;
+    }
+    BrowserEntry e;
+    e.name = util::baseName(browserPath_);
+    e.path = browserPath_;
+    e.dir = true;
+    browserToggle(e);
 }
 
 void App::loadDirectory(const std::string& path) {
@@ -315,6 +329,7 @@ void App::loadDirectory(const std::string& path) {
         struct stat st;
         if (stat(entry.path.c_str(), &st) != 0) continue;
         entry.dir = S_ISDIR(st.st_mode);
+        if (!entry.dir && browserMode_ != BrowserMode::Files) continue;
         entry.size = entry.dir ? 0 : uint64_t(st.st_size);
         entries_.push_back(entry);
     }
@@ -456,7 +471,18 @@ std::vector<App::Hint> App::hints() {
             break;
         case Ctx::Browser: {
             bool onDir = browserList_.focus < int(entries_.size()) && entries_[size_t(browserList_.focus)].dir;
-            if (!entries_.empty()) {
+            if (browserMode_ == BrowserMode::Folders) {
+                if (!entries_.empty()) {
+                    h.push_back({'A', "Open", [this] { browserActivate(); }});
+                    h.push_back({'Y', "Select folder", [this] {
+                                     if (browserList_.focus < int(entries_.size())) browserToggle(entries_[size_t(browserList_.focus)]);
+                                 }});
+                }
+                if (browserPath_ != kBrowseRoot) {
+                    h.push_back({'X', isSelected(browserPath_) ? "Unselect this folder" : "Select this folder",
+                                 [this] { selectCurrentFolder(); }});
+                }
+            } else if (!entries_.empty()) {
                 h.push_back({'A', onDir ? "Open" : "Select", [this] { browserActivate(); }});
                 if (onDir) {
                     h.push_back({'Y', "Select folder", [this] {
@@ -567,7 +593,7 @@ void App::navigate(const Input& in) {
                         deviceList_.reveal();
                     }
                 }
-                if (sendRow_ == 0 && dx) sendCol_ = std::max(0, std::min(2, sendCol_ + dx));
+                if (sendRow_ == 0 && dx) sendCol_ = std::max(0, std::min(3, sendCol_ + dx));
             } else if (tab_ == Tab::Settings) {
                 if (dx < 0) railFocus_ = true;
                 else if (dy) settingsList_.move(dy);

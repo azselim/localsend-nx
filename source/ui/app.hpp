@@ -26,6 +26,8 @@ constexpr int kScreenH = 720;
 class App {
 public:
     enum class Tab { Receive, Send, Settings };
+    // Files picks files and folders to send, Folders only folders, SaveFolder the receive folder.
+    enum class BrowserMode { Files, Folders, SaveFolder };
 
     App(ls::Core& core, Font& font, Services& services);
 
@@ -38,7 +40,7 @@ public:
 
     // Used by the desktop preview to stage screens.
     void setTab(Tab t) { tab_ = t; }
-    void openBrowser(const std::string& path);
+    void openBrowser(const std::string& path, BrowserMode mode = BrowserMode::Files);
     void addSelection(const ls::SendItem& item);
     void setNow(uint64_t nowMs) { now_ = nowMs; }
 
@@ -106,6 +108,7 @@ private:
     void browserActivate();
     void browserToggle(const BrowserEntry& e);
     void browserBack();
+    void selectCurrentFolder();
     bool isSelected(const std::string& path) const;
     void removeSelection(size_t index);
     void dismissTransfer();
@@ -188,6 +191,7 @@ private:
 
     // File browser
     bool browserOpen_ = false;
+    BrowserMode browserMode_ = BrowserMode::Files;
     std::string browserPath_;
     std::string lastBrowserPath_ = "";
     std::vector<BrowserEntry> entries_;
