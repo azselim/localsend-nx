@@ -109,12 +109,12 @@ void App::renderReceiveTab(Canvas& c) {
     logoTickMs_ = now_;
 
     bool contentFocus = !railFocus_ && context() == Ctx::Tabs;
-    int hw = font_.measure(tr("History"), 18) + 62, hx = kContentX + kContentW - kMargin - hw, hy = 24;
-    c.fillRoundRect(hx, hy, hw, 40, 20, theme::surface);
-    drawIcon(c, Icon::History, float(hx + 24), float(hy + 20), 22, theme::textDim);
-    font_.draw(c, hx + 42, hy + 20 - font_.lineHeight(18) / 2, tr("History"), 18, theme::text);
-    if (contentFocus && receiveFocus_ == 1) drawFocusRing(c, hx, hy, hw, 40, 20);
-    hit(Rect{hx, hy, hw, 40}, [this] { openHistory(); });
+    int hh = 52, hw = font_.measure(tr("History"), 22) + 78, hx = kContentX + kContentW - kMargin - hw, hy = 22;
+    c.fillRoundRect(hx, hy, hw, hh, hh / 2, theme::surface);
+    drawIcon(c, Icon::History, float(hx + 30), float(hy + hh / 2), 28, theme::textDim);
+    font_.draw(c, hx + 52, hy + hh / 2 - font_.lineHeight(22) / 2, tr("History"), 22, theme::text);
+    if (contentFocus && receiveFocus_ == 1) drawFocusRing(c, hx, hy, hw, hh, hh / 2);
+    hit(Rect{hx, hy, hw, hh}, [this] { openHistory(); });
 
     renderLogo(c, cx, 220, 220);
     if (busy) drawSpinner(c, float(cx), 220, 128, 5, now_, theme::primary);
@@ -123,7 +123,8 @@ void App::renderReceiveTab(Canvas& c) {
     if (!network_.ip.empty()) font_.drawCentered(c, cx, 420, "#" + util::ipSuffix(network_.ip), 30, theme::textDim);
 
     // Only a problem gets a line here; when all is well the spinning logo says it.
-    int linkY = 500;
+    // The link button is centered in the space left below the name, or below the warning when there is one.
+    int freeTop = 420 + font_.lineHeight(30);
     if (!ready) {
         std::string warning = !network_.serverRunning
                                   ? tr("Cannot receive: ") + (network_.serverError.empty() ? std::string(tr("server stopped")) : network_.serverError)
@@ -134,14 +135,15 @@ void App::renderReceiveTab(Canvas& c) {
         c.fillCircle(float(wx + 26), float(wy + 20), 10, theme::danger);
         font_.drawCentered(c, wx + 26, wy + 20 - font_.lineHeight(15) / 2, "!", 15, theme::bg, true);
         font_.draw(c, wx + 46, wy + 20 - font_.lineHeight(19) / 2, warning, 19, theme::danger, false, maxW);
-        linkY = 520;
+        freeTop = wy + 40;
     }
 
-    int lw = font_.measure(tr("Receive via link"), 20) + 84, lh = 52, lx = cx - lw / 2;
+    int lw = font_.measure(tr("Receive via link"), 24) + 104, lh = 66, lx = cx - lw / 2;
+    int linkY = (freeTop + kContentH - lh) / 2;
     c.fillRoundRect(lx, linkY, lw, lh, lh / 2, theme::outline);
     c.fillRoundRect(lx + 2, linkY + 2, lw - 4, lh - 4, lh / 2 - 2, theme::bg);
-    drawIcon(c, Icon::Web, float(lx + 34), float(linkY + lh / 2), 24, theme::primary);
-    font_.draw(c, lx + 58, linkY + lh / 2 - font_.lineHeight(20) / 2, tr("Receive via link"), 20, theme::primary);
+    drawIcon(c, Icon::Web, float(lx + 42), float(linkY + lh / 2), 30, theme::primary);
+    font_.draw(c, lx + 72, linkY + lh / 2 - font_.lineHeight(24) / 2, tr("Receive via link"), 24, theme::primary);
     if (contentFocus && receiveFocus_ == 0) drawFocusRing(c, lx, linkY, lw, lh, lh / 2);
     hit(Rect{lx, linkY, lw, lh}, [this] { webReceiveOpen_ = true; });
 }
