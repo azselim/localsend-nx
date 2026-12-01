@@ -1,0 +1,199 @@
+#pragma once
+
+#include <cstdint>
+#include <deque>
+#include <functional>
+#include <string>
+#include <vector>
+
+#include "core.hpp"
+#include "font.hpp"
+#include "gfx.hpp"
+#include "input.hpp"
+
+namespace ui {
+
+constexpr int kScreenW = 1280;
+constexpr int kScreenH = 720;
+
+class App {
+public:
+    enum class Tab { Receive, Send, Settings };
+
+    App(ls::Core& core, Font& font, Services& services);
+
+    bool loadAssets(const std::string& dir);
+    void update(const Input& in, uint64_t nowMs);
+    void render(Canvas& c);
+
+    bool exitRequested() const { return exit_; }
+    bool transferActive() const;
+
+    // Used by the desktop preview to stage screens.
+    void setTab(Tab t) { tab_ = t; }
+    void openBrowser(const std::string& path);
+    void addSelection(const ls::SendItem& item);
+    void setNow(uint64_t nowMs) { now_ = nowMs; }
+
+private:
+    enum class Ctx { Tabs, IncomingRequest, ReceiveProgress, SendProgress, Message, Browser, Editor };
+
+    struct Hint {
+        char button;
+        std::string label;
+        std::function<void()> action;
+    };
+
+    struct ListView {
+        int focus = 0;
+        int scroll = 0;
+        int count = 0;
+        int rowH = 1;
+        int viewH = 0;
+        // Called while rendering; keeps focus and scroll in range.
+        void layout(int count, int rowH, int viewH);
+        void move(int delta);
+        void reveal();
+        int maxScroll() const;
+    };
+
+    struct Hit {
+        Rect rect;
+        std::function<void()> action;
+    };
+
+    struct ScrollArea {
+        Rect rect;
+        ListView* list;
+    };
+
+    struct BrowserEntry {
+        std::string name;
+        std::string path;
+        bool dir = false;
+        uint64_t size = 0;
+    };
+
+    struct SelectionInfo {
+        ls::SendItem item;
+        std::string label;
+        uint64_t size = 0;
+        bool dir = false;
+    };
+
+    Ctx context() const;
+    void refreshSnapshots();
+    std::vector<Hint> hints();
+    void navigate(const Input& in);
+
+    // Actions
+    void switchTab(int delta);
+    void toggleQuickSave();
+    void refreshDevices();
+    void enterText();
+    void sendTo(const ls::Device& device);
+    void activateSendFocus();
+    void activateSetting(int row);
+    void toast(const std::string& text);
+    void loadDirectory(const std::string& path);
+    void browserActivate();
+    void browserToggle(const BrowserEntry& e);
+    void browserBack();
+    bool isSelected(const std::string& path) const;
+    void removeSelection(size_t index);
+    void dismissTransfer();
+
+    // Rendering
+    void renderRail(Canvas& c);
+    void renderReceiveTab(Canvas& c);
+    void renderSendTab(Canvas& c);
+    void renderSettingsTab(Canvas& c);
+    void renderIncomingRequest(Canvas& c);
+    void renderProgress(Canvas& c, bool receiving);
+    void renderMessage(Canvas& c);
+    void renderBrowser(Canvas& c);
+    void renderEditor(Canvas& c);
+    void renderHintBar(Canvas& c, const std::vector<Hint>& hints);
+    void renderToast(Canvas& c);
+    void renderScrim(Canvas& c);
+    void renderDeviceCard(Canvas& c, const ls::Device& d, int x, int y, int w, int h, bool focused);
+    void renderLogo(Canvas& c, int cx, int cy, int size);
+    void hit(Rect r, std::function<void()> action);
+    void scrollArea(Rect r, ListView& list);
+    void handleTouch(const Input& in);
+    Image& logo(int size);
+
+    ls::Core& core_;
+    Font& font_;
+    Services& services_;
+    uint64_t now_ = 0;
+    bool exit_ = false;
+
+    Image logo_;
+    std::vector<std::pair<int, Image>> logoCache_;
+
+    Tab tab_ = Tab::Receive;
+    // True while the D-pad moves between tabs; false once a tab's content is entered.
+    bool railFocus_ = true;
+
+    // Receive tab logo, turning once every 15 seconds while discoverable.
+    float logoAngle_ = 0;
+    uint64_t logoTickMs_ = 0;
+    // Send tab refresh icon spins while discovery is busy.
+    uint64_t refreshSpinUntil_ = 0;
+
+    // Snapshots of the core state, refreshed every frame.
+    std::vector<ls::Device> devices_;
+    ls::Incoming incoming_;
+    ls::Outgoing outgoing_;
+    ls::Settings settings_;
+    ls::NetworkStatus network_;
+    ls::DeviceInfo self_;
+    std::deque<ls::ReceivedMessage> messages_;
+    ListView messageScroll_;
+
+    // Send tab
+    std::vector<SelectionInfo> selection_;
+    int sendRow_ = 0;   // 0 = options, 1 = selection card (when present), then devices
+    int sendCol_ = 0;
+    ListView deviceList_;
+
+    // Settings tab
+    ListView settingsList_;
+
+    // Incoming request dialog
+    int requestButton_ = 1;
+    uint64_t requestRevision_ = 0;
+
+    // Progress pages
+    ListView progressList_;
+    bool pinPrompted_ = false;
+
+    // File browser
+    bool browserOpen_ = false;
+    std::string browserPath_;
+    std::string lastBrowserPath_ = "";
+    std::vector<BrowserEntry> entries_;
+    ListView browserList_;
+    std::string browserError_;
+
+    // Selection editor
+    bool editorOpen_ = false;
+    ListView editorList_;
+
+    // Toast
+    std::string toast_;
+    uint64_t toastUntil_ = 0;
+
+    // Touch
+    // Built while rendering a frame and used for touch input on the next update.
+    std::vector<Hit> hits_;
+    std::vector<ScrollArea> scrollAreas_;
+    bool touchActive_ = false;
+    bool touchDragging_ = false;
+    int touchStartX_ = 0, touchStartY_ = 0, touchLastX_ = 0, touchLastY_ = 0;
+    ListView* dragList_ = nullptr;
+    int dragStartScroll_ = 0;
+};
+
+} // namespace ui
