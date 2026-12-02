@@ -81,22 +81,7 @@ bool peerClosed(int fd) {
     return false;
 }
 
-int connectTcp(const std::string& ip, uint16_t port, int timeoutMs, const std::atomic<bool>* cancel, std::string* error) {
-    sockaddr_in addr{};
-    addr.sin_family = AF_INET;
-    addr.sin_port = htons(port);
-    if (!util::parseIpv4(ip, addr.sin_addr.s_addr)) {
-        addrinfo hints{};
-        hints.ai_family = AF_INET;
-        hints.ai_socktype = SOCK_STREAM;
-        addrinfo* found = nullptr;
-        if (getaddrinfo(ip.c_str(), nullptr, &hints, &found) != 0 || !found) {
-            if (error) *error = "could not find " + ip;
-            return -1;
-        }
-        addr.sin_addr = reinterpret_cast<sockaddr_in*>(found->ai_addr)->sin_addr;
-        freeaddrinfo(found);
-    }
+static int connectAddr(const sockaddr_in& addr, int timeoutMs, const std::atomic<bool>* cancel, std::string* error) {
     int fd = socket(AF_INET, SOCK_STREAM, 0);
     if (fd < 0) {
         if (error) *error = util::format("socket() failed: %s", strerror(errno));
@@ -109,7 +94,7 @@ int connectTcp(const std::string& ip, uint16_t port, int timeoutMs, const std::a
     int nodelay = 1;
     setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, &nodelay, sizeof(nodelay));
     setNonBlocking(fd, true);
-    int r = connect(fd, reinterpret_cast<sockaddr*>(&addr), sizeof(addr));
+    int r = connect(fd, reinterpret_cast<const sockaddr*>(&addr), sizeof(addr));
     if (r != 0 && errno != EINPROGRESS && errno != EWOULDBLOCK) {
         if (error) *error = util::format("connect failed: %s", strerror(errno));
         ::close(fd);
@@ -130,6 +115,32 @@ int connectTcp(const std::string& ip, uint16_t port, int timeoutMs, const std::a
             return -1;
         }
     }
+    return fd;
+}
+
+int connectTcp(const std::string& ip, uint16_t port, int timeoutMs, const std::atomic<bool>* cancel, std::string* error) {
+    sockaddr_in addr{};
+    addr.sin_family = AF_INET;
+    addr.sin_port = htons(port);
+    if (util::parseIpv4(ip, addr.sin_addr.s_addr)) return connectAddr(addr, timeoutMs, cancel, error);
+
+    // Host names can resolve to several servers; one being unreachable shouldn't fail the connection.
+    addrinfo hints{};
+    hints.ai_family = AF_INET;
+    hints.ai_socktype = SOCK_STREAM;
+    addrinfo* found = nullptr;
+    if (getaddrinfo(ip.c_str(), nullptr, &hints, &found) != 0 || !found) {
+        if (error) *error = "could not find " + ip;
+        return -1;
+    }
+    int fd = -1;
+    for (addrinfo* a = found; a && fd < 0; a = a->ai_next) {
+        addr.sin_addr = reinterpret_cast<sockaddr_in*>(a->ai_addr)->sin_addr;
+        fd = connectAddr(addr, timeoutMs, cancel, error);
+        if (cancel && cancel->load()) break;
+    }
+    freeaddrinfo(found);
+    if (fd >= 0 && error) error->clear();
     return fd;
 }
 

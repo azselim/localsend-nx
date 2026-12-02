@@ -12,7 +12,7 @@
 <p align="center">
   <img alt="Platform: Nintendo Switch homebrew" src="https://img.shields.io/badge/platform-Switch%20homebrew-e60012">
   <img alt="LocalSend protocol v2.1" src="https://img.shields.io/badge/LocalSend%20protocol-v2.1-4fd1bf">
-  <img alt="Version 0.1.2" src="https://img.shields.io/badge/version-0.1.2-555">
+  <img alt="Version 0.1.3" src="https://img.shields.io/badge/version-0.1.3-555">
   <img alt="License: Apache 2.0" src="https://img.shields.io/badge/license-Apache%202.0-blue">
   <img alt="Unofficial" src="https://img.shields.io/badge/status-unofficial-orange">
 </p>

@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.3 (2026-12-02)
+
+### Fixed
+
+- Software update no longer fails with "connection timed out" when the first GitHub download server it tries is slow
+  or unreachable: every server address is tried in turn, with longer timeouts for downloads from the internet.
+
 ## 0.1.2 (2026-12-02)
 
 ### New

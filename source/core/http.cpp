@@ -383,6 +383,9 @@ ClientResponse get(const std::string& url, ClientRequest base) {
     base.https = true;
     base.verifyHost = true;
     base.port = 443;
+    base.connectTimeoutMs = std::max(base.connectTimeoutMs, 10000);
+    base.ioTimeoutMs = std::max(base.ioTimeoutMs, 30000);
+    base.responseTimeoutMs = std::max(base.responseTimeoutMs, 30000);
     std::string next = url;
     for (int hop = 0; hop < 5; hop++) {
         if (!util::startsWith(next, "https://")) {
