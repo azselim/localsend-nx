@@ -20,6 +20,13 @@ const std::string& fingerprint();
 std::unique_ptr<net::Stream> connectClient(int fd, int timeoutMs, const std::atomic<bool>* cancel,
                                            std::string& peerFingerprint, std::string* error);
 
+// Loads the certificate authorities used by connectVerified, as a PEM bundle.
+bool loadTrustedRoots(const std::string& pemPath, std::string* error);
+
+// TLS handshake for a public server: the certificate must chain to a trusted root and match `host`.
+std::unique_ptr<net::Stream> connectVerified(int fd, const std::string& host, int timeoutMs, const std::atomic<bool>* cancel,
+                                             std::string* error);
+
 // Server side handshake on an accepted socket, presenting the device certificate.
 std::unique_ptr<net::Stream> acceptServer(int fd, int timeoutMs, const std::atomic<bool>* cancel, std::string* error);
 

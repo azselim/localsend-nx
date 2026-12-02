@@ -101,6 +101,11 @@ struct ClientRequest {
 
     // Required server certificate fingerprint for HTTPS (case-insensitive), empty to accept any.
     std::string pinFingerprint;
+    // For public servers: the HTTPS certificate must be trusted (see tls::loadTrustedRoots) and match `host`.
+    bool verifyHost = false;
+    std::vector<std::pair<std::string, std::string>> headers;
+    // Receives the response body instead of ClientResponse::body. Returning false aborts.
+    std::function<bool(const char* data, size_t len, uint64_t total)> sink;
 
     int connectTimeoutMs = 5000;
     int ioTimeoutMs = 15000;
@@ -116,9 +121,13 @@ struct ClientResponse {
     int status = 0;
     std::string body;
     std::string peerFingerprint;
+    Headers headers;
 };
 
 ClientResponse send(const ClientRequest& req);
+
+// GET for an https:// URL on a public server, following redirects.
+ClientResponse get(const std::string& url, ClientRequest base = ClientRequest());
 
 std::string buildQuery(const std::vector<std::pair<std::string, std::string>>& params);
 

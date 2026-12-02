@@ -17,3 +17,7 @@ This project includes or downloads the following third-party material:
   Copyright The Mbed TLS Contributors
   https://github.com/Mbed-TLS/mbedtls
   Licensed under the Apache License 2.0
+
+- Mozilla CA certificate bundle (romfs/cacert.pem, from https://curl.se/docs/caextract.html)
+  Used to check the certificates of GitHub when looking for updates.
+  Licensed under the Mozilla Public License 2.0, https://mozilla.org/MPL/2.0/

@@ -26,6 +26,7 @@ bool Settings::load(const std::string& path) {
     discoverable = v["discoverable"].asBool(discoverable);
     multicastGroup = v["multicastGroup"].asString(multicastGroup);
     language = v["language"].asString(language);
+    checkUpdates = v["checkUpdates"].asBool(checkUpdates);
     favorites.clear();
     for (const auto& f : v["favorites"].elements()) {
         FavoriteDevice fav;
@@ -57,6 +58,7 @@ bool Settings::save(const std::string& path) const {
     v.set("discoverable", discoverable);
     v.set("multicastGroup", multicastGroup);
     v.set("language", language);
+    v.set("checkUpdates", checkUpdates);
     json::Value favs = json::Value::array();
     for (const auto& f : favorites) {
         json::Value fv = json::Value::object();

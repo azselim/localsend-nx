@@ -259,7 +259,7 @@ static bool readResponse(net::Stream& stream, const ClientRequest& req, ClientRe
         return false;
     }
     res.status = atoi(line.c_str() + sp + 1);
-    Headers headers;
+    Headers& headers = res.headers;
     for (int i = 0; i < 128; i++) {
         if (!reader.readLine(line)) {
             res.error = "connection closed";
@@ -273,6 +273,22 @@ static bool readResponse(net::Stream& stream, const ClientRequest& req, ClientRe
     }
     if (res.status == 204 || res.status == 304 || req.method == "HEAD") return true;
     BodyReader body(reader, headers, true);
+    if (req.sink && res.status >= 200 && res.status < 300) {
+        std::vector<char> buf(64 * 1024);
+        uint64_t total = body.hasLength() ? body.contentLength() : 0;
+        while (true) {
+            long n = body.read(buf.data(), buf.size());
+            if (n == 0) return true;
+            if (n < 0) {
+                res.error = (req.cancel && req.cancel->load()) ? "canceled" : "connection lost while downloading";
+                return false;
+            }
+            if (!req.sink(buf.data(), size_t(n), total)) {
+                res.error = "canceled";
+                return false;
+            }
+        }
+    }
     if (!body.readAll(res.body, req.maxResponseBody)) {
         res.error = "could not read response body";
         return false;
@@ -286,7 +302,10 @@ ClientResponse send(const ClientRequest& req) {
     if (fd < 0) return res;
 
     std::unique_ptr<net::Stream> stream;
-    if (req.https) {
+    if (req.https && req.verifyHost) {
+        stream = tls::connectVerified(fd, req.host, 15000, req.cancel, &res.error);
+        if (!stream) return res;
+    } else if (req.https) {
         stream = tls::connectClient(fd, req.connectTimeoutMs > 0 ? std::max(req.connectTimeoutMs, 8000) : 8000, req.cancel,
                                     res.peerFingerprint, &res.error);
         if (!stream) return res;
@@ -302,8 +321,16 @@ ClientResponse send(const ClientRequest& req) {
 
     bool streaming = static_cast<bool>(req.streamRead);
     uint64_t length = streaming ? req.streamSize : req.body.size();
-    std::string head = util::format("%s %s HTTP/1.1\r\nHost: %s:%u\r\nUser-Agent: localsend-nx\r\nAccept: */*\r\nConnection: close\r\n",
-                                    req.method.c_str(), req.target.c_str(), req.host.c_str(), unsigned(req.port));
+    bool defaultPort = req.port == (req.https ? 443 : 80);
+    std::string host = defaultPort ? req.host : util::format("%s:%u", req.host.c_str(), unsigned(req.port));
+    std::string head = util::format("%s %s HTTP/1.1\r\nHost: %s\r\nUser-Agent: localsend-nx\r\nConnection: close\r\n",
+                                    req.method.c_str(), req.target.c_str(), host.c_str());
+    bool hasAccept = false;
+    for (const auto& kv : req.headers) {
+        head += kv.first + ": " + kv.second + "\r\n";
+        if (util::iequals(kv.first, "Accept")) hasAccept = true;
+    }
+    if (!hasAccept) head += "Accept: */*\r\n";
     if (req.method != "GET" || length > 0) head += util::format("Content-Length: %llu\r\n", (unsigned long long)length);
     if (!req.contentType.empty()) head += "Content-Type: " + req.contentType + "\r\n";
     head += "\r\n";
@@ -348,6 +375,31 @@ ClientResponse send(const ClientRequest& req) {
     }
 
     if (readResponse(*stream, req, res)) res.transportOk = true;
+    return res;
+}
+
+ClientResponse get(const std::string& url, ClientRequest base) {
+    base.method = "GET";
+    base.https = true;
+    base.verifyHost = true;
+    base.port = 443;
+    std::string next = url;
+    for (int hop = 0; hop < 5; hop++) {
+        if (!util::startsWith(next, "https://")) {
+            ClientResponse res;
+            res.error = "only https links are allowed";
+            return res;
+        }
+        std::string rest = next.substr(8);
+        size_t slash = rest.find('/');
+        base.host = rest.substr(0, slash);
+        base.target = slash == std::string::npos ? "/" : rest.substr(slash);
+        ClientResponse res = send(base);
+        if (!res.transportOk || res.status < 300 || res.status >= 400 || res.headers.get("Location").empty()) return res;
+        next = res.headers.get("Location");
+    }
+    ClientResponse res;
+    res.error = "too many redirects";
     return res;
 }
 

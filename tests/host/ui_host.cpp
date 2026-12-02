@@ -139,6 +139,7 @@ int main(int argc, char** argv) {
     s.encryption = false;
     s.discoverable = true;
     s.multicastGroup = "224.0.0.167";
+    s.checkUpdates = getenv("LSNX_UPDATE_TEST") != nullptr;
     s.favorites.clear();
     ls::FavoriteDevice pixel;
     pixel.fingerprint = "BBBB";
@@ -168,6 +169,34 @@ int main(int argc, char** argv) {
     press(app, ui::BtnUp);
     savePng(outDir + "/1b-receive-focus.png");
     press(app, ui::BtnB);
+
+    // LSNX_UPDATE_TEST=1 LSNX_VERSION=0.1.0 checks GitHub for a newer release and downloads it.
+    if (getenv("LSNX_UPDATE_TEST")) {
+        auto waitFor = [&](ls::Updater::State state) {
+            for (int i = 0; i < 600 && app.updateStatus().state != state && app.updateStatus().state != ls::Updater::State::Failed; i++) {
+                frame(app);
+                plat::sleepMs(50);
+            }
+            const auto& st = app.updateStatus();
+            printf("update: state %d, latest %s, %llu/%llu bytes %s\n", int(st.state), st.latest.c_str(), (unsigned long long)st.done,
+                   (unsigned long long)st.total, st.error.c_str());
+        };
+        waitFor(ls::Updater::State::Available);
+        frame(app);
+        savePng(outDir + "/1c-update-notice.png");
+        app.setTab(ui::App::Tab::Settings);
+        press(app, ui::BtnRight);
+        for (int i = 0; i < 20; i++) press(app, ui::BtnDown);
+        for (int i = 0; i < 5; i++) press(app, ui::BtnUp);
+        savePng(outDir + "/1d-update-setting.png");
+        press(app, ui::BtnA);
+        waitFor(ls::Updater::State::Downloaded);
+        frame(app);
+        savePng(outDir + "/1e-update-prompt.png");
+        press(app, ui::BtnB);
+        press(app, ui::BtnLeft);
+        app.setTab(ui::App::Tab::Receive);
+    }
 
     // Fake nearby devices.
     announce(53340, "Adam's MacBook", "macOS", "desktop", "AAAA", 53317);

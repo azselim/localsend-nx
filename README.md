@@ -56,6 +56,8 @@ It's written in C++ against libnx, renders its own UI, and is meant to look and 
   declined up front.
 - **Keeps going in the background** behind the HOME menu (when launched as an application), and keeps the console
   awake during transfers.
+- **Updates from GitHub**: Settings > About > Software update downloads and installs the latest release, and a
+  notification tells you when one is out.
 - **Install and update homebrew**: send it any `.nro` and it offers to update the matching app on your SD card
   (LocalSend NX included) or install it to `/switch/` if you don't have it yet.
 

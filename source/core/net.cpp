@@ -4,6 +4,7 @@
 #include <cerrno>
 #include <cstring>
 #include <fcntl.h>
+#include <netdb.h>
 #include <netinet/in.h>
 #include <netinet/tcp.h>
 #include <poll.h>
@@ -85,8 +86,16 @@ int connectTcp(const std::string& ip, uint16_t port, int timeoutMs, const std::a
     addr.sin_family = AF_INET;
     addr.sin_port = htons(port);
     if (!util::parseIpv4(ip, addr.sin_addr.s_addr)) {
-        if (error) *error = "invalid address " + ip;
-        return -1;
+        addrinfo hints{};
+        hints.ai_family = AF_INET;
+        hints.ai_socktype = SOCK_STREAM;
+        addrinfo* found = nullptr;
+        if (getaddrinfo(ip.c_str(), nullptr, &hints, &found) != 0 || !found) {
+            if (error) *error = "could not find " + ip;
+            return -1;
+        }
+        addr.sin_addr = reinterpret_cast<sockaddr_in*>(found->ai_addr)->sin_addr;
+        freeaddrinfo(found);
     }
     int fd = socket(AF_INET, SOCK_STREAM, 0);
     if (fd < 0) {

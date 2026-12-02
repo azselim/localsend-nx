@@ -36,6 +36,10 @@ mbedtls_x509_crt g_cert;
 mbedtls_pk_context g_key;
 mbedtls_ssl_config g_conf;
 mbedtls_ssl_config g_srvConf;
+mbedtls_x509_crt g_roots;
+mbedtls_ssl_config g_webConf;
+bool g_webReady = false;
+std::mutex g_webMutex;
 std::string g_fingerprint;
 bool g_ready = false;
 
@@ -130,9 +134,11 @@ public:
         mbedtls_ssl_free(&ssl_);
     }
 
-    bool handshake(const mbedtls_ssl_config* conf, bool requirePeerCert, std::string& peerFingerprint, std::string* error) {
+    bool handshake(const mbedtls_ssl_config* conf, bool requirePeerCert, std::string& peerFingerprint, std::string* error,
+                   const char* hostname = nullptr) {
         syncSocket();
         int r = mbedtls_ssl_setup(&ssl_, conf);
+        if (r == 0 && hostname) r = mbedtls_ssl_set_hostname(&ssl_, hostname);
         if (r != 0) {
             if (error) *error = "TLS setup failed: " + errorText(r);
             return false;
@@ -141,6 +147,11 @@ public:
         while ((r = mbedtls_ssl_handshake(&ssl_)) != 0) {
             if (r == MBEDTLS_ERR_SSL_WANT_READ || r == MBEDTLS_ERR_SSL_WANT_WRITE) continue;
             if (error) *error = "TLS handshake failed: " + errorText(r);
+            if (r == MBEDTLS_ERR_X509_CERT_VERIFY_FAILED && error) {
+                char why[256];
+                mbedtls_x509_crt_verify_info(why, sizeof(why), "", mbedtls_ssl_get_verify_result(&ssl_));
+                *error = "certificate not trusted: " + util::trim(why);
+            }
             return false;
         }
         const mbedtls_x509_crt* peer = mbedtls_ssl_get_peer_cert(&ssl_);
@@ -271,6 +282,49 @@ std::unique_ptr<net::Stream> connectClient(int fd, int timeoutMs, const std::ato
     stream->setTimeout(timeoutMs);
     stream->setCancel(cancel);
     if (!stream->handshake(&g_conf, true, peerFingerprint, error)) return nullptr;
+    return stream;
+}
+
+bool loadTrustedRoots(const std::string& pemPath, std::string* error) {
+    std::lock_guard<std::mutex> lock(g_webMutex);
+    if (g_webReady) return true;
+    if (!g_ready) {
+        if (error) *error = "TLS is not initialized";
+        return false;
+    }
+    mbedtls_x509_crt_init(&g_roots);
+    int r = mbedtls_x509_crt_parse_file(&g_roots, pemPath.c_str());
+    // A positive result counts certificates that failed to parse, which is fine as long as most loaded.
+    if (r < 0 || !g_roots.raw.p) {
+        mbedtls_x509_crt_free(&g_roots);
+        if (error) *error = "could not load " + pemPath + ": " + errorText(r);
+        return false;
+    }
+    mbedtls_ssl_config_init(&g_webConf);
+    if ((r = mbedtls_ssl_config_defaults(&g_webConf, MBEDTLS_SSL_IS_CLIENT, MBEDTLS_SSL_TRANSPORT_STREAM,
+                                         MBEDTLS_SSL_PRESET_DEFAULT)) != 0) {
+        if (error) *error = "TLS config failed: " + errorText(r);
+        return false;
+    }
+    mbedtls_ssl_conf_authmode(&g_webConf, MBEDTLS_SSL_VERIFY_REQUIRED);
+    mbedtls_ssl_conf_ca_chain(&g_webConf, &g_roots, nullptr);
+    mbedtls_ssl_conf_rng(&g_webConf, rng, nullptr);
+    g_webReady = true;
+    return true;
+}
+
+std::unique_ptr<net::Stream> connectVerified(int fd, const std::string& host, int timeoutMs, const std::atomic<bool>* cancel,
+                                             std::string* error) {
+    if (!g_webReady) {
+        net::closeFd(fd);
+        if (error) *error = "trusted certificates are not loaded";
+        return nullptr;
+    }
+    auto stream = std::make_unique<TlsStream>(fd);
+    stream->setTimeout(timeoutMs);
+    stream->setCancel(cancel);
+    std::string peer;
+    if (!stream->handshake(&g_webConf, true, peer, error, host.c_str())) return nullptr;
     return stream;
 }
 

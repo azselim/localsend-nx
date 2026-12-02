@@ -58,8 +58,23 @@ void App::render(Canvas& c) {
             break;
     }
 
+    if (ctx == Ctx::Tabs) renderUpdateNotice(c);
     renderHintBar(c, hints());
     renderToast(c);
+}
+
+void App::renderUpdateNotice(Canvas& c) {
+    if (now_ >= noticeUntil_ || !updateWaiting() || tab_ == Tab::Settings) return;
+    std::string title = tr("Update available");
+    std::string detail = util::format(tr("LocalSend NX %s. Open Settings to install."), update_.latest.c_str());
+    int w = std::max(font_.measure(title, 20, true), font_.measure(detail, 17)) + 92, h = 70;
+    int x = kContentX + (kContentW - w) / 2, y = 22;
+    c.fillRoundRect(x, y, w, h, 18, theme::surfaceHigh);
+    c.fillCircle(float(x + 36), float(y + h / 2), 18, theme::primaryContainer);
+    drawIcon(c, Icon::Up, float(x + 36), float(y + h / 2), 22, theme::onPrimaryContainer);
+    font_.draw(c, x + 66, y + 12, title, 20, theme::text, true);
+    font_.draw(c, x + 66, y + 40, detail, 17, theme::textDim);
+    hit(Rect{x, y, w, h}, [this] { openUpdateSetting(); });
 }
 
 void App::renderScrim(Canvas& c) {
@@ -85,7 +100,8 @@ void App::renderRail(Canvas& c) {
         if (selected && railFocus_ && context() == Ctx::Tabs) drawFocusRing(c, 16, y, kRailW - 32, 56, 28);
         Color fg = selected ? theme::onPrimaryContainer : theme::textDim;
         drawIcon(c, items[i].icon, 56, float(y + 28), 30, fg);
-        font_.draw(c, 88, y + 28 - font_.lineHeight(24) / 2, items[i].label, 24, fg, selected);
+        int labelW = font_.draw(c, 88, y + 28 - font_.lineHeight(24) / 2, items[i].label, 24, fg, selected);
+        if (items[i].tab == Tab::Settings && updateWaiting()) c.fillCircle(float(88 + labelW + 12), float(y + 18), 5, theme::primary);
         Tab tab = items[i].tab;
         hit(Rect{16, y, kRailW - 32, 56}, [this, tab] {
             tab_ = tab;
@@ -345,6 +361,8 @@ void App::renderSettingsTab(Canvas& c) {
             {RowViewLog, tr("View log"), "", -1, false},
         }},
         {tr("About"), {
+            {RowUpdate, tr("Software update"), updateStatusLabel(), -1, false},
+            {RowCheckUpdates, tr("Check for updates automatically"), "", settings_.checkUpdates ? 1 : 0, false},
             {RowDevice, tr("Device"), self_.deviceModel + "  \xC2\xB7  " + ls::deviceTypeName(self_.deviceType), -1, true},
             {RowIp, tr("IP address"), network_.ip.empty() ? tr("Not connected") : network_.ip, -1, true},
             {RowFingerprint, tr("Fingerprint"), fp, -1, true},
@@ -399,7 +417,9 @@ void App::renderSettingsTab(Canvas& c) {
             drawToggle(c, x0 + w - 86, y + rowH / 2 - 16, r.toggle == 1, focused);
         } else {
             std::string v = font_.ellipsize(r.value, 20, w / 2);
-            font_.drawRight(c, x0 + w - 26, y + rowH / 2 - font_.lineHeight(20) / 2, v, 20, theme::textDim);
+            bool highlight = r.id == RowUpdate && updateWaiting();
+            int vw = font_.drawRight(c, x0 + w - 26, y + rowH / 2 - font_.lineHeight(20) / 2, v, 20, highlight ? theme::primary : theme::textDim);
+            if (highlight) c.fillCircle(float(x0 + w - 26 - vw - 14), float(y + rowH / 2), 5, theme::primary);
         }
         int pos = int(i), id = r.id;
         hit(Rect{x0, std::max(y, listY), w, rowH}, [this, pos, id] {
@@ -466,7 +486,8 @@ void App::renderUpdatePrompt(Canvas& c) {
     std::string heading = util::format(install ? tr("Install %s?") : tr("Update %s?"), title);
     font_.drawCentered(c, cx, y + 140, heading, 30, theme::text, true, w - 60);
     std::string version = offer.info.version.empty() ? tr("an unknown version") : util::format(tr("version %s"), offer.info.version.c_str());
-    std::string what = util::format(tr("%s sent %s."), offer.sender.c_str(), version.c_str());
+    std::string what = offer.sender.empty() ? util::format(tr("Downloaded %s from GitHub."), version.c_str())
+                                            : util::format(tr("%s sent %s."), offer.sender.c_str(), version.c_str());
     font_.drawCentered(c, cx, y + 190, what, 21, theme::text, false, w - 60);
 
     std::string now;

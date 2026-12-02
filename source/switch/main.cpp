@@ -116,7 +116,7 @@ extern "C" void userAppInit(void) {
     cfg.tcp_tx_buf_max_size = 0x100000;
     cfg.tcp_rx_buf_max_size = 0x100000;
     cfg.sb_efficiency = 4;
-    cfg.num_bsd_sessions = 12;
+    cfg.num_bsd_sessions = 14;
     g_socketRc = socketInitialize(&cfg);
     g_nifmRc = nifmInitialize(NifmServiceType_User);
     g_plRc = plInitialize(PlServiceType_User);

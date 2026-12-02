@@ -11,6 +11,7 @@ namespace net {
 // Returns 1 when ready, 0 on timeout and -1 on error or cancellation.
 int waitFd(int fd, short events, int timeoutMs, const std::atomic<bool>* cancel);
 
+// `ip` may also be a host name, which is resolved with a blocking lookup.
 int connectTcp(const std::string& ip, uint16_t port, int timeoutMs, const std::atomic<bool>* cancel, std::string* error);
 bool setNonBlocking(int fd, bool enable);
 void closeFd(int fd);

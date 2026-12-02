@@ -70,6 +70,12 @@ App::App(ls::Core& core, Font& font, Services& services) : core_(core), font_(fo
 bool App::loadAssets(const std::string& dir) {
     initLanguages(dir);
     setLanguage(core_.settings().language);
+    std::string version = APP_VERSION_STRING;
+#ifndef __SWITCH__
+    if (const char* v = getenv("LSNX_VERSION")) version = v;
+#endif
+    updater_ = std::make_unique<ls::Updater>("azselim/localsend-nx", "localsend-nx.nro", version, util::joinPath(dir, "cacert.pem"),
+                                             util::joinPath(plat::dataDir(), "update"));
     if (!logo_.loadPng(util::joinPath(dir, "logo.png"))) return false;
     // The official app tints the logo with its accent color in dark mode.
     uint32_t tint = uint32_t(theme::primary.r) | uint32_t(theme::primary.g) << 8 | uint32_t(theme::primary.b) << 16;
@@ -114,6 +120,7 @@ void App::refreshSnapshots() {
     share_ = core_.share();
     network_ = core_.networkStatus();
     self_ = core_.self();
+    pollUpdater();
     ls::ReceivedMessage m;
     while (core_.popMessage(m)) messages_.push_back(m);
     std::string notice;
@@ -441,6 +448,11 @@ void App::activateSetting(int row) {
                 }
             }
             break;
+        case RowUpdate: activateUpdate(); break;
+        case RowCheckUpdates:
+            s.checkUpdates = !s.checkUpdates;
+            core_.applySettings(s);
+            break;
         case RowFingerprint: toast(tr("Fingerprint identifies this device to others")); break;
         default: break;
     }
@@ -592,6 +604,91 @@ void App::checkReceivedApps() {
         nroOffers_.push_back(std::move(offer));
     }
     updateButton_ = 1;
+}
+
+void App::pollUpdater() {
+    if (!updater_) return;
+    using State = ls::Updater::State;
+    if (!autoChecked_ && settings_.checkUpdates && !network_.ip.empty()) {
+        autoChecked_ = true;
+        updater_->check();
+    }
+    State previous = update_.state;
+    update_ = updater_->status();
+    if (update_.state == previous) return;
+    switch (update_.state) {
+        case State::Available:
+            if (updateManual_) toast(util::format(tr("Version %s is available. Press A to download it."), update_.latest.c_str()));
+            else noticeUntil_ = now_ + 9000;
+            break;
+        case State::UpToDate:
+            if (updateManual_) toast(tr("LocalSend NX is up to date"));
+            break;
+        case State::Downloaded: offerDownloadedUpdate(); break;
+        case State::Failed:
+            core_.log("Update check failed: %s", update_.error.c_str());
+            if (updateManual_) toast((previous == State::Downloading ? tr("Update failed: ") : tr("Couldn't check for updates: ")) + update_.error);
+            break;
+        default: break;
+    }
+    if (update_.state != State::Checking && update_.state != State::Downloading) updateManual_ = false;
+}
+
+void App::activateUpdate() {
+    if (!updater_) return;
+    using State = ls::Updater::State;
+    noticeUntil_ = 0;
+    switch (update_.state) {
+        case State::Checking:
+        case State::Downloading: break;
+        case State::Available:
+            updateManual_ = true;
+            updater_->download();
+            break;
+        case State::Downloaded: offerDownloadedUpdate(); break;
+        default:
+            updateManual_ = true;
+            updater_->check();
+            break;
+    }
+}
+
+void App::offerDownloadedUpdate() {
+    NroOffer offer;
+    if (!nro::readInfo(update_.path, offer.info)) return;
+    offer.kind = NroOffer::Kind::Self;
+    offer.path = update_.path;
+    nroOffers_.push_back(std::move(offer));
+    updateButton_ = 1;
+}
+
+void App::openUpdateSetting() {
+    noticeUntil_ = 0;
+    tab_ = Tab::Settings;
+    railFocus_ = false;
+    for (int i = 0; i < int(settingsRows_.size()); i++) {
+        if (settingsRows_[size_t(i)] == RowUpdate) settingsList_.focus = i;
+    }
+    settingsList_.reveal();
+}
+
+bool App::updateWaiting() const {
+    return update_.state == ls::Updater::State::Available || update_.state == ls::Updater::State::Downloaded;
+}
+
+std::string App::updateStatusLabel() const {
+    using State = ls::Updater::State;
+    switch (update_.state) {
+        case State::Checking: return tr("Checking...");
+        case State::UpToDate: return tr("Up to date");
+        case State::Available: return util::format(tr("Version %s available"), update_.latest.c_str());
+        case State::Downloading:
+            if (update_.total == 0) return tr("Downloading...");
+            return util::format(tr("Downloading %d%%"), int(update_.done * 100 / update_.total));
+        case State::Downloaded: return tr("Ready to install");
+        case State::Failed: return tr("Couldn't check");
+        default: return tr("Check now");
+    }
 }
 
 void App::skipNroOffer() {
@@ -790,7 +887,14 @@ std::vector<App::Hint> App::hints() {
                                  else webReceiveOpen_ = true;
                              }});
             } else {
-                h.push_back({'A', tr("Change"), [this] { activateSetting(settingsRowAt(settingsList_.focus)); }});
+                int row = settingsRowAt(settingsList_.focus);
+                const char* label = tr("Change");
+                if (row == RowUpdate) {
+                    label = update_.state == ls::Updater::State::Available    ? tr("Download")
+                            : update_.state == ls::Updater::State::Downloaded ? tr("Install")
+                                                                               : tr("Check");
+                }
+                h.push_back({'A', label, [this, row] { activateSetting(row); }});
             }
             // Shortcuts for the Receive tab's buttons, which can also be reached with the D-pad.
             if (tab_ == Tab::Receive) {

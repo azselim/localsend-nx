@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+### New
+
+- **Software update in Settings.** Settings > About > Software update checks GitHub for the latest release, downloads
+  it and offers to install it, then restarts. The download is checked against the release's SHA-256 checksum, and
+  GitHub's certificate is verified against the Mozilla CA bundle, so nobody on your network can slip in a fake update.
+- **Update notifications.** When a newer version is out, a small card appears for a few seconds at launch and the
+  Settings tab gets a dot until you update. Turn this off with "Check for updates automatically".
+
 ## 0.1.1 (2026-12-01)
 
 ### New

@@ -13,6 +13,7 @@
 #include "i18n.hpp"
 #include "input.hpp"
 #include "nro.hpp"
+#include "updater.hpp"
 #include "thumbs.hpp"
 #include "widgets.hpp"
 
@@ -52,6 +53,7 @@ public:
     // Used by the desktop preview to stage screens.
     void setTab(Tab t) { tab_ = t; }
     void openBrowser(const std::string& path, BrowserMode mode = BrowserMode::Files);
+    const ls::Updater::Status& updateStatus() const { return update_; }
     void openAlbum();
     void addSelection(const ls::SendItem& item);
     void setNow(uint64_t nowMs) { now_ = nowMs; }
@@ -152,6 +154,13 @@ private:
     void removeSelection(size_t index);
     void dismissTransfer();
     void checkReceivedApps();
+    void pollUpdater();
+    void activateUpdate();
+    void offerDownloadedUpdate();
+    void openUpdateSetting();
+    std::string updateStatusLabel() const;
+    bool updateWaiting() const;
+    void renderUpdateNotice(Canvas& c);
     void acceptNroOffer();
     void skipNroOffer();
 
@@ -222,7 +231,7 @@ private:
     ListView settingsList_;
     enum SettingsRow {
         RowAlias, RowLanguage, RowDiscoverable, RowQuickSave, RowQuickSaveFavorites, RowRequirePin, RowPin, RowSaveDir, RowSaveSubfolder, RowPort,
-        RowEncryption, RowMulticast, RowDebugLog, RowViewLog, RowTroubleshoot, RowDevice, RowIp, RowFingerprint, RowVersion,
+        RowEncryption, RowMulticast, RowDebugLog, RowUpdate, RowCheckUpdates, RowViewLog, RowTroubleshoot, RowDevice, RowIp, RowFingerprint, RowVersion,
     };
     // The setting at each position of the Settings list, -1 for section headers. Filled while rendering.
     std::vector<int> settingsRows_;
@@ -247,6 +256,12 @@ private:
         Image icon;
     };
     std::deque<NroOffer> nroOffers_;
+
+    std::unique_ptr<ls::Updater> updater_;
+    ls::Updater::Status update_;
+    bool autoChecked_ = false;
+    bool updateManual_ = false;   // started from Settings, so results are reported
+    uint64_t noticeUntil_ = 0;    // the "update available" card
     int updateButton_ = 1;
 
     // Progress pages
