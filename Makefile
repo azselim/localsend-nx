@@ -17,7 +17,7 @@ ELF2NRO  := $(DEVKITPRO)/tools/bin/elf2nro
 
 APP_TITLE   := LocalSend NX
 APP_AUTHOR  := azselim
-APP_VERSION := 0.1.1
+APP_VERSION := 0.1.2
 APP_ICON    := assets/icon.jpg
 
 TARGET  := localsend-nx
