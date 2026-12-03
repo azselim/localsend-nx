@@ -60,7 +60,7 @@ $(OUT)/$(TARGET).nacp: Makefile
 	@mkdir -p $(OUT)
 	@$(NACPTOOL) --create "$(APP_TITLE)" "$(APP_AUTHOR)" "$(APP_VERSION)" $@
 
-$(TARGET).nro: $(OUT)/$(TARGET).elf $(OUT)/$(TARGET).nacp $(APP_ICON) $(wildcard romfs/*)
+$(TARGET).nro: $(OUT)/$(TARGET).elf $(OUT)/$(TARGET).nacp $(APP_ICON) $(shell find romfs -type f)
 	@$(ELF2NRO) $< $@ $(NROFLAGS)
 	@echo built ... $@
 
