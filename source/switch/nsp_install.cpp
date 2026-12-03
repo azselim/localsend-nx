@@ -106,7 +106,8 @@ private:
     bool openServices();
     bool installMeta(const nsp::Entry& entry);
     bool writeContent(const nsp::Entry& entry, const uint8_t id[16], const uint8_t* fullHash, NcmPlaceHolderId& out);
-    Result openContent(const NcmPlaceHolderId& placeholder, FsFileSystemType type, FsFileSystem& fs);
+    Result openContent(const NcmPlaceHolderId& placeholder, FsFileSystemType type, FsFileSystem& fs, u64 knownId = 0);
+    void collectIdHints();
     bool readMeta(const NcmPlaceHolderId& placeholder, nsp::Meta& meta);
     std::vector<InstalledKey> installedKeys(u64 applicationId);
     bool importTickets();
@@ -126,6 +127,7 @@ private:
     bool ncm_ = false, ns_ = false, nsAmOwned_ = false, es_ = false, ticketsDone_ = false;
     Service nsAm_{}, esSrv_{};
     std::vector<NcmPlaceHolderId> placeholders_;
+    std::vector<u64> idHints_;  // possible program ids, for opening content
 };
 
 class SwitchInstaller : public nsp::Installer {
@@ -253,6 +255,7 @@ bool Job::fail(const std::string& message, Result rc) {
 bool Job::run() {
     owner_.setStep(nsp::InstallStatus::Step::Preparing);
     if (!nsp::readEntries(path_, entries_, error)) return false;
+    collectIdHints();
     std::vector<const nsp::Entry*> metas;
     bool compressed = false;
     for (const auto& e : entries_) {
@@ -337,18 +340,64 @@ bool Job::writeContent(const nsp::Entry& entry, const uint8_t id[16], const uint
     return true;
 }
 
-Result Job::openContent(const NcmPlaceHolderId& placeholder, FsFileSystemType type, FsFileSystem& fs) {
+Result Job::openContent(const NcmPlaceHolderId& placeholder, FsFileSystemType type, FsFileSystem& fs, u64 knownId) {
     NcmContentStorage* cs = &stores_[0].cs;
     if (hosversionAtLeast(3, 0, 0)) ncmContentStorageFlushPlaceHolder(cs);
     char path[FS_MAX_PATH] = {};
     Result rc = ncmContentStorageGetPlaceHolderPath(cs, path, sizeof(path), &placeholder);
     if (R_FAILED(rc)) return rc;
-    // Newer firmware wants the program id of the content when opening it; it can be read without keys.
+
+    // Newer firmware wants the program id of the content when opening it. The system can read it without keys
+    // on 17.0.0+; otherwise it is guessed from the meta, the ticket names and the package name.
+    std::vector<u64> ids;
     u64 programId = 0;
-    if (hosversionAtLeast(17, 0, 0) && R_FAILED(fsGetProgramId(&programId, path, FsContentAttributes_All))) programId = 0;
-    rc = fsOpenFileSystemWithId(&fs, programId, type, path, FsContentAttributes_All);
-    if (R_FAILED(rc) && programId) rc = fsOpenFileSystemWithId(&fs, 0, type, path, FsContentAttributes_All);
-    return rc;
+    if (hosversionAtLeast(17, 0, 0) && R_SUCCEEDED(fsGetProgramId(&programId, path, FsContentAttributes_All)) && programId) {
+        ids.push_back(programId);
+    }
+    if (knownId) ids.push_back(knownId);
+    ids.insert(ids.end(), idHints_.begin(), idHints_.end());
+    ids.push_back(0);
+    Result first = 0;
+    for (size_t i = 0; i < ids.size(); i++) {
+        if (std::find(ids.begin(), ids.begin() + long(i), ids[i]) != ids.begin() + long(i)) continue;
+        rc = fsOpenFileSystemWithId(&fs, ids[i], type, path, FsContentAttributes_All);
+        if (R_SUCCEEDED(rc)) {
+            if (i > 0) core_.log("Opened package content with id %016lx", ids[i]);
+            return rc;
+        }
+        if (!first) first = rc;
+    }
+    return first;
+}
+
+void Job::collectIdHints() {
+    auto add = [&](u64 id) {
+        if (!id) return;
+        // A game and its update differ only in bit 11.
+        for (u64 v : {id, id ^ 0x800}) {
+            if (std::find(idHints_.begin(), idHints_.end(), v) == idHints_.end()) idHints_.push_back(v);
+        }
+    };
+    auto parse16 = [](const std::string& s, size_t at) -> u64 {
+        if (s.size() < at + 16) return 0;
+        u64 v = 0;
+        for (size_t i = at; i < at + 16; i++) {
+            char ch = s[i];
+            int d = ch >= '0' && ch <= '9' ? ch - '0' : ch >= 'a' && ch <= 'f' ? ch - 'a' + 10 : ch >= 'A' && ch <= 'F' ? ch - 'A' + 10 : -1;
+            if (d < 0) return 0;
+            v = v << 4 | u64(d);
+        }
+        return v;
+    };
+    // Ticket names are the rights id, which starts with the title id.
+    for (const auto& e : entries_) {
+        if (util::endsWith(util::toLower(e.name), ".tik")) add(parse16(e.name, 0));
+    }
+    // Package names often carry the title id in brackets, like "Game [0100ABCD12340000][v0].nsp".
+    std::string name = util::baseName(path_);
+    for (size_t at = name.find('['); at != std::string::npos; at = name.find('[', at + 1)) {
+        if (at + 17 < name.size() && name[at + 17] == ']') add(parse16(name, at + 1));
+    }
 }
 
 // The first file in the root of fs whose name passes `match`, or "" when there is none.
@@ -409,6 +458,7 @@ static void readControl(FsFileSystem& fs, nsp::PackageInfo& out) {
 bool Job::inspect(nsp::PackageInfo& out) {
     report_ = false;
     if (!nsp::readEntries(path_, entries_, error)) return false;
+    collectIdHints();
     file_ = fopen(path_.c_str(), "rb");
     if (!file_) return fail("Couldn't open the package");
     buffer_.resize(1024 * 1024);
@@ -437,7 +487,7 @@ bool Job::inspect(nsp::PackageInfo& out) {
         FsFileSystem fs;
         if (!writeContent(*entry, c.id, c.hash, ph)) return false;
         // Control data of content with title key encryption only opens once its ticket is installed.
-        Result rc = openContent(ph, FsFileSystemType_ContentControl, fs);
+        Result rc = openContent(ph, FsFileSystemType_ContentControl, fs, metas[0].id);
         if (R_FAILED(rc)) {
             core_.log("Package control data can't be read before installing (0x%x)", rc);
             break;
