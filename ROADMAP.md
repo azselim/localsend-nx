@@ -21,6 +21,9 @@
 - Software update from GitHub releases in Settings, with an "update available" notification at launch.
 - Received `.nro` files offer to update the matching installed homebrew (by NACP title and author) or install it to
   `/switch/<title>/`.
+- `.nsp` installer (games, updates, DLC) to the SD card or system memory, also from History: every content meta in the
+  package, SHA-256 checks, skipping what's already installed, asking before a downgrade, ignoring the required system
+  version, and cleaning up after failures.
 
 ## Match the official app's layout
 
@@ -32,6 +35,8 @@ These already work, but are reached differently than in the official app.
 - **History**: a clock icon in the Receive tab's top corner, instead of the "History" pill.
 
 ## Ideas
+
+- `.nsz` (compressed NSP) and `.xci` installs, and installing while the package is still being received.
 
 - Image previews in the incoming request dialog. Official senders don't include thumbnails before the request is
   accepted, so this needs a protocol extension.

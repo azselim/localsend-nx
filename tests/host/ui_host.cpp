@@ -35,6 +35,39 @@ public:
         }
         return true;
     }
+    nsp::Installer* packageInstaller() override { return &installer; }
+
+    // Stands in for the Switch installer: stays at 40% until finish() is called.
+    class FakeInstaller : public nsp::Installer {
+    public:
+        bool start(const std::string& path, nsp::Storage, bool allowDowngrade) override {
+            status_ = nsp::InstallStatus();
+            status_.state = nsp::InstallStatus::State::Running;
+            status_.step = nsp::InstallStatus::Step::Copying;
+            status_.total = 4200000000ull;
+            status_.done = 1680000000ull;
+            if (path.find("older") != std::string::npos && !allowDowngrade) {
+                status_.state = nsp::InstallStatus::State::Failed;
+                status_.newerInstalled = true;
+                status_.installedVersion = 131072;
+                status_.packageVersion = 65536;
+            }
+            return true;
+        }
+        nsp::InstallStatus status() const override { return status_; }
+        void cancel() override {
+            status_.state = nsp::InstallStatus::State::Failed;
+            status_.canceled = true;
+        }
+        void finish() {
+            status_.state = nsp::InstallStatus::State::Done;
+            status_.done = status_.total;
+            status_.installed = 1;
+            status_.title = "Sample Game";
+        }
+        nsp::InstallStatus status_;
+    } installer;
+
     std::deque<std::string> answers;
 };
 
@@ -477,6 +510,29 @@ int main(int argc, char** argv) {
         press(app, ui::BtnA);
         press(app, ui::BtnA);
         printf("updated app: %s\n", nro::readInfo(installed, info) && info.version == "1.2.0" ? "ok" : "MISSING");
+
+        // Receiving an .nsp offers to install it.
+        sendNro("Sample Game [0100ABCD00000000][v0].nsp", std::string(250000, 'n'));
+        savePng(outDir + "/14-package-prompt.png");
+        press(app, ui::BtnA);
+        plat::sleepMs(1100);
+        frame(app);
+        savePng(outDir + "/14b-package-installing.png");
+        services.installer.finish();
+        frame(app);
+        savePng(outDir + "/14c-package-installed.png");
+        sendNro("Sample Game older [v65536].nsp", std::string(250000, 'n'));
+        press(app, ui::BtnLeft);
+        press(app, ui::BtnA);
+        savePng(outDir + "/14d-package-system-older.png");
+        press(app, ui::BtnB);
+        sendNro("Broken.nsp", std::string(1000, 'n'));
+        press(app, ui::BtnA);
+        services.installer.status_.state = nsp::InstallStatus::State::Failed;
+        services.installer.status_.error = "The console didn't accept the package's ticket. Signature patches may be missing (0x1234a05)";
+        frame(app);
+        savePng(outDir + "/14e-package-failed.png");
+        press(app, ui::BtnA);
         qs.quickSave = ls::QuickSave::Off;
         core.applySettings(qs);
     }

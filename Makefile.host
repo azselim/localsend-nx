@@ -1,5 +1,6 @@
 # Desktop build of the core and UI, used for testing without a Switch.
 #   make -f Makefile.host          builds build-host/localsend-cli and build-host/localsend-ui
+#   make -f Makefile.host test     runs the unit tests
 
 CXX      ?= c++
 CC       ?= cc
@@ -33,6 +34,12 @@ $(OUT)/localsend-cli: $(CORE_OBJ) $(OUT)/obj/tests/host/cli.o $(MBEDTLS)
 
 $(OUT)/localsend-ui: $(CORE_OBJ) $(UI_OBJ) $(OUT)/obj/tests/host/ui_host.o $(MBEDTLS)
 	$(CXX) -o $@ $^ $(LDFLAGS) -lfreetype -lpng -lturbojpeg -lz
+
+$(OUT)/nsp-test: $(CORE_OBJ) $(OUT)/obj/tests/host/nsp_test.o $(MBEDTLS)
+	$(CXX) -o $@ $^ $(LDFLAGS)
+
+test: $(OUT)/nsp-test
+	$(OUT)/nsp-test
 
 clean:
 	rm -rf $(OUT)

@@ -3,6 +3,8 @@
 #include <cstdint>
 #include <string>
 
+#include "nsp.hpp"
+
 namespace ui {
 
 enum Button : uint32_t {
@@ -56,6 +58,8 @@ public:
     }
     // Restarts the app after an update. Returns false if the launcher can't do that.
     virtual bool relaunch() { return false; }
+    // Installs .nsp packages, where the system allows it.
+    virtual nsp::Installer* packageInstaller() { return nullptr; }
 };
 
 } // namespace ui

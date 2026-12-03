@@ -210,6 +210,13 @@ void drawIcon(Canvas& c, Icon icon, float cx, float cy, float s, Color col, floa
             c.line(cx + s * 0.22f, cy - s * 0.06f, cx, cy - s * 0.3f, t, col);
             break;
         }
+        case Icon::Install: {
+            c.line(cx, cy - s * 0.34f, cx, cy + s * 0.1f, t, col);
+            c.line(cx - s * 0.2f, cy - s * 0.08f, cx, cy + s * 0.12f, t, col);
+            c.line(cx + s * 0.2f, cy - s * 0.08f, cx, cy + s * 0.12f, t, col);
+            c.line(cx - s * 0.32f, cy + s * 0.32f, cx + s * 0.32f, cy + s * 0.32f, t, col);
+            break;
+        }
     }
 }
 

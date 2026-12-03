@@ -56,6 +56,14 @@ void App::render(Canvas& c) {
             if (incoming_.state != ls::IncomingState::Idle) renderProgress(c, true);
             renderUpdatePrompt(c);
             break;
+        case Ctx::PackagePrompt:
+            if (incoming_.state != ls::IncomingState::Idle) renderProgress(c, true);
+            renderPackagePrompt(c);
+            break;
+        case Ctx::PackageInstall:
+            if (incoming_.state != ls::IncomingState::Idle) renderProgress(c, true);
+            renderPackageInstall(c);
+            break;
     }
 
     if (ctx == Ctx::Tabs) renderUpdateNotice(c);
@@ -515,6 +523,102 @@ void App::renderUpdatePrompt(Canvas& c) {
     drawFocusRing(c, updateButton_ == 0 ? laterX : updateX, by, bw, bh, 29);
     hit(Rect{laterX, by, bw, bh}, [this] { skipNroOffer(); });
     hit(Rect{updateX, by, bw, bh}, [this] { acceptNroOffer(); });
+}
+
+void App::renderPackagePrompt(Canvas& c) {
+    const PackageOffer& offer = packageOffers_.front();
+    renderScrim(c);
+    int w = 680, h = 400, x = (kScreenW - w) / 2, y = (kContentH - h) / 2 + 8;
+    c.fillRoundRect(x, y, w, h, 28, theme::surface);
+    int cx = x + w / 2;
+    c.fillCircle(float(cx), float(y + 64), 38, theme::primaryContainer);
+    drawIcon(c, Icon::Install, float(cx), float(y + 64), 40, theme::onPrimaryContainer);
+    font_.drawCentered(c, cx, y + 116, tr("Install this package?"), 30, theme::text, true, w - 60);
+    font_.drawCentered(c, cx, y + 164, util::baseName(offer.path), 21, theme::text, false, w - 60);
+    std::string size = util::formatSize(offer.size);
+    std::string from = offer.sender.empty() ? size : util::format(tr("From %s  \xC2\xB7  %s"), offer.sender.c_str(), size.c_str());
+    font_.drawCentered(c, cx, y + 196, from, 19, theme::textDim, false, w - 60);
+    font_.drawCentered(c, cx, y + 240, tr("Where should it be installed?"), 20, theme::text, false, w - 60);
+
+    const char* labels[] = {tr("Not now"), tr("System memory"), tr("SD card")};
+    int bw = 200, bh = 58, gap = 12, by = y + h - bh - 28;
+    int bx = cx - (3 * bw + 2 * gap) / 2;
+    for (int i = 0; i < 3; i++) {
+        int px = bx + i * (bw + gap);
+        bool main = i == 2;
+        c.fillRoundRect(px, by, bw, bh, 29, main ? theme::primary : theme::surfaceHigh);
+        font_.drawCentered(c, px + bw / 2, by + bh / 2 - font_.lineHeight(21) / 2, labels[i], 21, main ? theme::onPrimary : theme::text, main,
+                           bw - 20);
+        if (packageButton_ == i) drawFocusRing(c, px, by, bw, bh, 29);
+        hit(Rect{px, by, bw, bh}, [this, i] {
+            packageButton_ = i;
+            acceptPackageOffer();
+        });
+    }
+}
+
+void App::renderPackageInstall(Canvas& c) {
+    using State = nsp::InstallStatus::State;
+    renderScrim(c);
+    int w = 680, h = 360, x = (kScreenW - w) / 2, y = (kContentH - h) / 2 + 8;
+    c.fillRoundRect(x, y, w, h, 28, theme::surface);
+    int x0 = x + 40, iw = w - 80;
+    std::string name = util::baseName(installing_.path);
+
+    if (install_.state == State::Running) {
+        font_.draw(c, x0, y + 32, tr("Installing"), 30, theme::text, true);
+        font_.draw(c, x0, y + 80, name, 21, theme::text, false, iw);
+        std::string step;
+        switch (install_.step) {
+            case nsp::InstallStatus::Step::Preparing: step = tr("Reading the package..."); break;
+            case nsp::InstallStatus::Step::Copying: step = tr("Copying and checking the game data..."); break;
+            case nsp::InstallStatus::Step::Registering: step = tr("Adding it to the HOME menu..."); break;
+        }
+        font_.draw(c, x0, y + 116, step, 19, theme::textDim, false, iw);
+        float p = install_.total ? float(double(install_.done) / double(install_.total)) : 0.0f;
+        drawProgressBar(c, x0, y + 160, iw, 14, std::min(p, 1.0f), theme::surfaceHigh, theme::primary);
+        font_.draw(c, x0, y + 186,
+                   util::format(tr("%s of %s"), util::formatSize(install_.done).c_str(), util::formatSize(install_.total).c_str()), 19,
+                   theme::textDim);
+        double secs = now_ > installStartedMs_ ? double(now_ - installStartedMs_) / 1000.0 : 0;
+        if (secs > 1 && install_.done > 0) font_.drawRight(c, x0 + iw, y + 186, util::formatSpeed(double(install_.done) / secs), 19, theme::textDim);
+        font_.drawCentered(c, x + w / 2, y + h - 64, tr("Keep the console on and the SD card in until it's done."), 18, theme::textFaint,
+                           false, iw);
+        return;
+    }
+
+    bool newer = install_.newerInstalled;
+    font_.draw(c, x0, y + 32, newer ? tr("A newer version is installed") : tr("Install failed"), 30, newer ? theme::text : theme::danger, true,
+               iw);
+    font_.draw(c, x0, y + 80, name, 21, theme::text, false, iw);
+    std::string detail = newer ? util::format(tr("The console has v%u and this package is v%u. Replace it with the older version?"),
+                                              install_.installedVersion, install_.packageVersion)
+                               : install_.error;
+    int ly = y + 122;
+    for (const auto& line : font_.wrap(detail, 19, iw)) {
+        if (ly > y + h - 120) break;
+        font_.draw(c, x0, ly, line, 19, theme::textDim);
+        ly += font_.lineHeight(19);
+    }
+
+    int bw = 220, bh = 58, by = y + h - bh - 28, cx = x + w / 2;
+    if (newer) {
+        int cancelX = cx - bw - 12, anywayX = cx + 12;
+        c.fillRoundRect(cancelX, by, bw, bh, 29, theme::surfaceHigh);
+        font_.drawCentered(c, cancelX + bw / 2, by + bh / 2 - font_.lineHeight(22) / 2, tr("Cancel"), 22, theme::text);
+        c.fillRoundRect(anywayX, by, bw, bh, 29, theme::primary);
+        font_.drawCentered(c, anywayX + bw / 2, by + bh / 2 - font_.lineHeight(22) / 2, tr("Install anyway"), 22, theme::onPrimary, true,
+                           bw - 20);
+        drawFocusRing(c, installButton_ == 0 ? cancelX : anywayX, by, bw, bh, 29);
+        hit(Rect{cancelX, by, bw, bh}, [this] { installOpen_ = false; });
+        hit(Rect{anywayX, by, bw, bh}, [this] { startPackageInstall(true); });
+    } else {
+        int okX = cx - bw / 2;
+        c.fillRoundRect(okX, by, bw, bh, 29, theme::primary);
+        font_.drawCentered(c, cx, by + bh / 2 - font_.lineHeight(22) / 2, tr("OK"), 22, theme::onPrimary, true);
+        drawFocusRing(c, okX, by, bw, bh, 29);
+        hit(Rect{okX, by, bw, bh}, [this] { installOpen_ = false; });
+    }
 }
 
 void App::renderProgress(Canvas& c, bool receiving) {

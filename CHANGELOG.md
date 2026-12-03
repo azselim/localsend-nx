@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+### New
+
+- **NSP installer.** When you receive an `.nsp`, LocalSend NX asks whether to install it to the SD card or system
+  memory, then installs the game, update or DLC so it shows up on the HOME menu. Packages in History can be installed
+  later too. Every file in the package is checked against its SHA-256 hash before anything is registered, a newer
+  installed version isn't replaced without asking, content that's already installed is skipped, and a canceled or
+  failed install removes what it copied. Packages that ask for a newer system version than the console has are
+  installed anyway. Most packages need custom firmware with signature patches.
+
 ## 0.1.3 (2026-12-02)
 
 ### Fixed

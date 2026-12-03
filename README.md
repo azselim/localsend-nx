@@ -60,6 +60,10 @@ It's written in C++ against libnx, renders its own UI, and is meant to look and 
   notification tells you when one is out.
 - **Install and update homebrew**: send it any `.nro` and it offers to update the matching app on your SD card
   (LocalSend NX included) or install it to `/switch/` if you don't have it yet.
+- **Install `.nsp` packages**: a received `.nsp` (game, update or DLC) can be installed to the SD card or system
+  memory, and shows up on the HOME menu. Every file is checked against its SHA-256 hash, a newer installed version
+  isn't replaced without asking, and a failed install leaves nothing behind. Needs custom firmware with signature
+  patches for most packages. Compressed `.nsz` and `.xci` aren't supported yet.
 
 **No app on the other side? Use a browser**
 - **Share via link**: shows a QR code. Anyone on your Wi-Fi opens it in a browser and downloads, after you allow them.

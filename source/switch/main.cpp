@@ -5,6 +5,7 @@
 
 #include "app.hpp"
 #include "core.hpp"
+#include "nsp_install.hpp"
 #include "platform.hpp"
 
 namespace {
@@ -66,8 +67,11 @@ public:
         return R_SUCCEEDED(envSetNextLoad(selfPath.c_str(), argv.c_str()));
     }
 
+    nsp::Installer* packageInstaller() override { return installer.get(); }
+
     // Path of the running .nro, from argv[0] as passed by the launcher.
     std::string selfPath;
+    std::unique_ptr<nsp::Installer> installer;
 };
 
 // Results of the service initialization in userAppInit, logged once the log file is available.
@@ -144,6 +148,7 @@ int main(int argc, char** argv) {
     SwitchServices services;
     if (argc > 0 && argv[0] && strncmp(argv[0], "sdmc:/", 6) == 0) services.selfPath = argv[0];
     core.log("Running from %s", services.selfPath.empty() ? "an unknown path" : services.selfPath.c_str());
+    services.installer = makeSwitchInstaller(core);
     ui::App app(core, font, services);
     if (!app.loadAssets("romfs:/")) core.log("Logo not found in romfs");
 

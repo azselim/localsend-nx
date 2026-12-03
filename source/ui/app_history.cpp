@@ -19,6 +19,10 @@ static std::string formatWhen(int64_t t) {
     return date + " " + clock;
 }
 
+bool App::isPackage(const ls::HistoryEntry& e) const {
+    return !e.message && services_.packageInstaller() && util::toLower(util::extension(e.path)) == "nsp";
+}
+
 void App::openHistory() {
     historyOpen_ = true;
     history_ = core_.history();
@@ -36,6 +40,9 @@ void App::historyActivate() {
         messageScroll_ = ListView();
     } else if (!historyExists_[size_t(i)]) {
         toast(tr("This file was moved or deleted"));
+    } else if (isPackage(e)) {
+        historyOpen_ = false;
+        offerPackage(e.path, e.sender);
     } else {
         openBrowser(util::parentPath(e.path));
         for (size_t j = 0; j < entries_.size(); j++) {
@@ -50,8 +57,10 @@ void App::historyActivate() {
 
 void App::historyHints(std::vector<Hint>& h) {
     if (!history_.empty()) {
-        bool message = historyList_.focus < int(history_.size()) && history_[size_t(historyList_.focus)].message;
-        h.push_back({'A', message ? tr("Show message") : tr("Show in folder"), [this] { historyActivate(); }});
+        const ls::HistoryEntry* e = historyList_.focus < int(history_.size()) ? &history_[size_t(historyList_.focus)] : nullptr;
+        bool message = e && e->message;
+        bool package = e && historyExists_[size_t(historyList_.focus)] && isPackage(*e);
+        h.push_back({'A', message ? tr("Show message") : package ? tr("Install") : tr("Show in folder"), [this] { historyActivate(); }});
         h.push_back({'Y', tr("Remove"), [this] {
                          core_.removeHistory(size_t(historyList_.focus));
                          int focus = historyList_.focus;

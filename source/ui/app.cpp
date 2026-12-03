@@ -100,6 +100,7 @@ void App::refreshDevices() {
 }
 
 bool App::transferActive() const {
+    if (installOpen_ && install_.state == nsp::InstallStatus::State::Running) return true;
     return incoming_.state == ls::IncomingState::Pending || incoming_.state == ls::IncomingState::Receiving ||
            outgoing_.state == ls::OutgoingState::Waiting || outgoing_.state == ls::OutgoingState::NeedPin ||
            outgoing_.state == ls::OutgoingState::Sending;
@@ -121,6 +122,7 @@ void App::refreshSnapshots() {
     network_ = core_.networkStatus();
     self_ = core_.self();
     pollUpdater();
+    pollPackageInstall();
     ls::ReceivedMessage m;
     while (core_.popMessage(m)) messages_.push_back(m);
     std::string notice;
@@ -133,6 +135,9 @@ void App::refreshSnapshots() {
 
 App::Ctx App::context() const {
     if (!nroOffers_.empty()) return Ctx::UpdatePrompt;
+    // A new transfer request still gets an answer during a long install.
+    if (installOpen_ && incoming_.state != ls::IncomingState::Pending) return Ctx::PackageInstall;
+    if (!packageOffers_.empty()) return Ctx::PackagePrompt;
     switch (incoming_.state) {
         case ls::IncomingState::Pending: return Ctx::IncomingRequest;
         case ls::IncomingState::Receiving:
@@ -576,7 +581,10 @@ void App::checkReceivedApps() {
     bool scanned = false;
     std::string appsDir = plat::homebrewDir();
     for (const auto& f : incoming_.files) {
-        if (f.state != ls::FileState::Done || util::toLower(util::extension(f.path)) != "nro") continue;
+        if (f.state != ls::FileState::Done) continue;
+        std::string ext = util::toLower(util::extension(f.path));
+        if (ext == "nsp") offerPackage(f.path, incoming_.sender.alias);
+        if (ext != "nro") continue;
         NroOffer offer;
         if (!nro::readInfo(f.path, offer.info, true)) continue;
         offer.path = f.path;
@@ -731,6 +739,86 @@ void App::acceptNroOffer() {
     else toast(util::format(tr("Updated %s."), title));
 }
 
+void App::offerPackage(const std::string& path, const std::string& sender) {
+    if (!services_.packageInstaller()) return;
+    PackageOffer offer;
+    offer.path = path;
+    offer.sender = sender;
+    FILE* f = fopen(path.c_str(), "rb");
+    if (f) {
+        fseeko(f, 0, SEEK_END);
+        offer.size = uint64_t(ftello(f));
+        fclose(f);
+    }
+    packageOffers_.push_back(offer);
+    packageButton_ = 2;
+}
+
+void App::acceptPackageOffer() {
+    if (packageOffers_.empty()) return;
+    if (packageButton_ == 0) {
+        packageOffers_.pop_front();
+        packageButton_ = 2;
+        return;
+    }
+    installing_ = packageOffers_.front();
+    packageOffers_.pop_front();
+    installStorage_ = packageButton_ == 1 ? nsp::Storage::System : nsp::Storage::SdCard;
+    packageButton_ = 2;
+    startPackageInstall(false);
+}
+
+void App::startPackageInstall(bool allowDowngrade) {
+    nsp::Installer* installer = services_.packageInstaller();
+    if (!installer) return;
+    if (!installer->start(installing_.path, installStorage_, allowDowngrade)) {
+        toast(tr("Another package is still installing"));
+        return;
+    }
+    core_.log("Installing %s to %s", installing_.path.c_str(), installStorage_ == nsp::Storage::SdCard ? "the SD card" : "system memory");
+    install_ = nsp::InstallStatus();
+    install_.state = nsp::InstallStatus::State::Running;
+    installOpen_ = true;
+    installButton_ = 0;
+    installStartedMs_ = now_;
+}
+
+void App::pollPackageInstall() {
+    nsp::Installer* installer = services_.packageInstaller();
+    if (!installOpen_ || !installer || install_.state != nsp::InstallStatus::State::Running) return;
+    install_ = installer->status();
+    std::string name = install_.title.empty() ? util::baseName(installing_.path) : install_.title;
+    if (install_.state == nsp::InstallStatus::State::Done) {
+        installOpen_ = false;
+        core_.log("Install finished: %d installed, %d already there", install_.installed, install_.skipped);
+        if (install_.installed == 0) toast(util::format(tr("%s is already installed."), name.c_str()));
+        else toast(util::format(tr("Installed %s. Find it on the HOME menu."), name.c_str()));
+    } else if (install_.state == nsp::InstallStatus::State::Failed) {
+        core_.log("Install failed: %s", install_.error.c_str());
+        if (install_.canceled) {
+            installOpen_ = false;
+            toast(tr("Install canceled"));
+        }
+    }
+}
+
+void App::packageInstallHints(std::vector<Hint>& h) {
+    using State = nsp::InstallStatus::State;
+    if (install_.state == State::Running) {
+        h.push_back({'B', tr("Cancel"), [this] {
+                         if (nsp::Installer* installer = services_.packageInstaller()) installer->cancel();
+                     }});
+    } else if (install_.newerInstalled) {
+        h.push_back({'A', installButton_ == 1 ? tr("Install anyway") : tr("Cancel"), [this] {
+                         if (installButton_ == 1) startPackageInstall(true);
+                         else installOpen_ = false;
+                     }});
+        h.push_back({'B', tr("Cancel"), [this] { installOpen_ = false; }});
+    } else {
+        h.push_back({'A', tr("OK"), [this] { installOpen_ = false; }});
+    }
+}
+
 void App::dismissTransfer() {
     Ctx ctx = context();
     if (ctx == Ctx::ReceiveProgress) {
@@ -753,6 +841,14 @@ std::vector<App::Hint> App::hints() {
                          }});
             h.push_back({'B', tr("Not now"), [this] { skipNroOffer(); }});
             break;
+        case Ctx::PackagePrompt:
+            h.push_back({'A', packageButton_ == 0 ? tr("Not now") : tr("Install"), [this] { acceptPackageOffer(); }});
+            h.push_back({'B', tr("Not now"), [this] {
+                             packageButton_ = 0;
+                             acceptPackageOffer();
+                         }});
+            break;
+        case Ctx::PackageInstall: packageInstallHints(h); break;
         case Ctx::IncomingRequest:
             h.push_back({'A', requestButton_ == 1 ? tr("Accept") : tr("Decline"), [this] { core_.decideIncoming(requestButton_ == 1); }});
             h.push_back({'B', tr("Decline"), [this] { core_.decideIncoming(false); }});
@@ -920,6 +1016,13 @@ void App::navigate(const Input& in) {
         case Ctx::UpdatePrompt:
             if (dx < 0) updateButton_ = 0;
             if (dx > 0) updateButton_ = 1;
+            break;
+        case Ctx::PackagePrompt:
+            packageButton_ = std::clamp(packageButton_ + dx, 0, 2);
+            break;
+        case Ctx::PackageInstall:
+            if (dx < 0) installButton_ = 0;
+            if (dx > 0) installButton_ = 1;
             break;
         case Ctx::IncomingRequest:
             if (dx < 0) requestButton_ = 0;

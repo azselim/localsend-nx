@@ -59,7 +59,10 @@ public:
     void setNow(uint64_t nowMs) { now_ = nowMs; }
 
 private:
-    enum class Ctx { Tabs, IncomingRequest, ReceiveProgress, SendProgress, Message, Share, WebReceive, Browser, Album, History, Log, Editor, UpdatePrompt };
+    enum class Ctx {
+        Tabs, IncomingRequest, ReceiveProgress, SendProgress, Message, Share, WebReceive, Browser, Album, History, Log, Editor,
+        UpdatePrompt, PackagePrompt, PackageInstall,
+    };
 
     struct Hint {
         char button;
@@ -257,6 +260,28 @@ private:
     };
     std::deque<NroOffer> nroOffers_;
 
+    // Received .nsp packages, installed with services_.packageInstaller().
+    struct PackageOffer {
+        std::string path;
+        std::string sender;
+        uint64_t size = 0;
+    };
+    void offerPackage(const std::string& path, const std::string& sender);
+    void acceptPackageOffer();
+    void startPackageInstall(bool allowDowngrade);
+    void pollPackageInstall();
+    void packageInstallHints(std::vector<Hint>& h);
+    void renderPackagePrompt(Canvas& c);
+    void renderPackageInstall(Canvas& c);
+    std::deque<PackageOffer> packageOffers_;
+    int packageButton_ = 2;  // 0 = Not now, 1 = System memory, 2 = SD card
+    PackageOffer installing_;
+    nsp::Storage installStorage_ = nsp::Storage::SdCard;
+    nsp::InstallStatus install_;
+    bool installOpen_ = false;  // shown while installing, and after a failure until dismissed
+    int installButton_ = 0;     // after "a newer version is installed": 0 = Cancel, 1 = Install anyway
+    uint64_t installStartedMs_ = 0;
+
     std::unique_ptr<ls::Updater> updater_;
     ls::Updater::Status update_;
     bool autoChecked_ = false;
@@ -300,6 +325,7 @@ private:
     void openHistory();
     void historyActivate();
     void historyHints(std::vector<Hint>& h);
+    bool isPackage(const ls::HistoryEntry& e) const;
     void renderHistory(Canvas& c);
     bool historyOpen_ = false;
     std::vector<ls::HistoryEntry> history_;
