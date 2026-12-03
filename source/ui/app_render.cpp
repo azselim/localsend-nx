@@ -531,10 +531,17 @@ void App::renderPackagePrompt(Canvas& c) {
     int w = 680, h = 400, x = (kScreenW - w) / 2, y = (kContentH - h) / 2 + 8;
     c.fillRoundRect(x, y, w, h, 28, theme::surface);
     int cx = x + w / 2;
-    c.fillCircle(float(cx), float(y + 64), 38, theme::primaryContainer);
-    drawIcon(c, Icon::Install, float(cx), float(y + 64), 40, theme::onPrimaryContainer);
-    font_.drawCentered(c, cx, y + 116, tr("Install this package?"), 30, theme::text, true, w - 60);
-    font_.drawCentered(c, cx, y + 164, util::baseName(offer.path), 21, theme::text, false, w - 60);
+    if (!offer.icon.empty()) {
+        c.drawImage(offer.icon, cx - offer.icon.w / 2, y + 64 - offer.icon.h / 2);
+    } else {
+        c.fillCircle(float(cx), float(y + 64), 38, theme::primaryContainer);
+        drawIcon(c, Icon::Install, float(cx), float(y + 64), 40, theme::onPrimaryContainer);
+    }
+    std::string heading = offer.info.title.empty() ? tr("Install this package?") : util::format(tr("Install %s?"), offer.info.title.c_str());
+    font_.drawCentered(c, cx, y + 122, heading, 30, theme::text, true, w - 60);
+    std::string kind = packageKind(offer);
+    if (kind.empty()) kind = offer.inspected ? util::baseName(offer.path) : tr("Reading the package...");
+    font_.drawCentered(c, cx, y + 166, kind, 21, theme::text, false, w - 60);
     std::string size = util::formatSize(offer.size);
     std::string from = offer.sender.empty() ? size : util::format(tr("From %s  \xC2\xB7  %s"), offer.sender.c_str(), size.c_str());
     font_.drawCentered(c, cx, y + 196, from, 19, theme::textDim, false, w - 60);
@@ -563,18 +570,25 @@ void App::renderPackageInstall(Canvas& c) {
     int w = 680, h = 360, x = (kScreenW - w) / 2, y = (kContentH - h) / 2 + 8;
     c.fillRoundRect(x, y, w, h, 28, theme::surface);
     int x0 = x + 40, iw = w - 80;
-    std::string name = util::baseName(installing_.path);
+    std::string name = packageTitle(installing_);
+    std::string kind = packageKind(installing_);
+    if (!kind.empty()) name += "  \xC2\xB7  " + kind;
+    int tw = iw;  // text beside the icon
+    if (!installing_.icon.empty()) {
+        c.drawImage(installing_.icon, x + w - 40 - installing_.icon.w, y + 28);
+        tw -= installing_.icon.w + 20;
+    }
 
     if (install_.state == State::Running) {
-        font_.draw(c, x0, y + 32, tr("Installing"), 30, theme::text, true);
-        font_.draw(c, x0, y + 80, name, 21, theme::text, false, iw);
+        font_.draw(c, x0, y + 32, tr("Installing"), 30, theme::text, true, tw);
+        font_.draw(c, x0, y + 80, name, 21, theme::text, false, tw);
         std::string step;
         switch (install_.step) {
             case nsp::InstallStatus::Step::Preparing: step = tr("Reading the package..."); break;
             case nsp::InstallStatus::Step::Copying: step = tr("Copying and checking the game data..."); break;
             case nsp::InstallStatus::Step::Registering: step = tr("Adding it to the HOME menu..."); break;
         }
-        font_.draw(c, x0, y + 116, step, 19, theme::textDim, false, iw);
+        font_.draw(c, x0, y + 116, step, 19, theme::textDim, false, tw);
         float p = install_.total ? float(double(install_.done) / double(install_.total)) : 0.0f;
         drawProgressBar(c, x0, y + 160, iw, 14, std::min(p, 1.0f), theme::surfaceHigh, theme::primary);
         font_.draw(c, x0, y + 186,
@@ -589,13 +603,13 @@ void App::renderPackageInstall(Canvas& c) {
 
     bool newer = install_.newerInstalled;
     font_.draw(c, x0, y + 32, newer ? tr("A newer version is installed") : tr("Install failed"), 30, newer ? theme::text : theme::danger, true,
-               iw);
-    font_.draw(c, x0, y + 80, name, 21, theme::text, false, iw);
+               tw);
+    font_.draw(c, x0, y + 80, name, 21, theme::text, false, tw);
     std::string detail = newer ? util::format(tr("The console has v%u and this package is v%u. Replace it with the older version?"),
                                               install_.installedVersion, install_.packageVersion)
                                : install_.error;
     int ly = y + 122;
-    for (const auto& line : font_.wrap(detail, 19, iw)) {
+    for (const auto& line : font_.wrap(detail, 19, tw)) {
         if (ly > y + h - 120) break;
         font_.draw(c, x0, ly, line, 19, theme::textDim);
         ly += font_.lineHeight(19);

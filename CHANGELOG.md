@@ -10,6 +10,8 @@
   installed version isn't replaced without asking, content that's already installed is skipped, and a canceled or
   failed install removes what it copied. Packages that ask for a newer system version than the console has are
   installed anyway. Most packages need custom firmware with signature patches.
+- The install prompt shows the game's icon, name and version, and whether the package holds the game, an update or
+  DLC. For DLC, and packages whose details can't be read before installing, it uses the installed game's.
 
 ## 0.1.3 (2026-12-02)
 

@@ -783,11 +783,47 @@ void App::startPackageInstall(bool allowDowngrade) {
     installStartedMs_ = now_;
 }
 
+std::string App::packageTitle(const PackageOffer& offer) const {
+    return offer.info.title.empty() ? util::baseName(offer.path) : offer.info.title;
+}
+
+std::string App::packageKind(const PackageOffer& offer) const {
+    std::string out;
+    for (uint8_t type : offer.info.types) {
+        const char* kind = type == nsp::MetaApplication ? tr("Game")
+                           : type == nsp::MetaPatch     ? tr("Update")
+                           : type == nsp::MetaAddOnContent ? tr("DLC")
+                                                        : tr("Other content");
+        if (out.find(kind) != std::string::npos) continue;
+        if (!out.empty()) out += " + ";
+        out += kind;
+    }
+    if (out.empty()) return out;
+    if (!offer.info.displayVersion.empty()) return out + "  \xC2\xB7  " + offer.info.displayVersion;
+    return out + util::format("  \xC2\xB7  v%u", offer.info.version);
+}
+
 void App::pollPackageInstall() {
     nsp::Installer* installer = services_.packageInstaller();
-    if (!installOpen_ || !installer || install_.state != nsp::InstallStatus::State::Running) return;
+    if (!installer) return;
+    if (!packageOffers_.empty() && !installOpen_) {
+        PackageOffer& offer = packageOffers_.front();
+        if (!offer.inspecting) {
+            offer.inspecting = true;
+            installer->inspect(offer.path);
+        } else if (!offer.inspected) {
+            nsp::PackageInfo info = installer->inspection();
+            if (info.done && info.path == offer.path) {
+                offer.inspected = true;
+                if (!info.icon.empty()) offer.icon.loadJpegMemory(info.icon, 96, 96);
+                info.icon.clear();
+                offer.info = std::move(info);
+            }
+        }
+    }
+    if (!installOpen_ || install_.state != nsp::InstallStatus::State::Running) return;
     install_ = installer->status();
-    std::string name = install_.title.empty() ? util::baseName(installing_.path) : install_.title;
+    std::string name = !install_.title.empty() ? install_.title : packageTitle(installing_);
     if (install_.state == nsp::InstallStatus::State::Done) {
         installOpen_ = false;
         core_.log("Install finished: %d installed, %d already there", install_.installed, install_.skipped);

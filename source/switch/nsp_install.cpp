@@ -4,6 +4,7 @@
 #include <atomic>
 #include <cstdio>
 #include <cstring>
+#include <functional>
 #include <mutex>
 #include <switch.h>
 #include <vector>
@@ -52,6 +53,17 @@ NcmContentId contentId(const uint8_t id[16]) {
     return out;
 }
 
+// Content file names start with the content id in hex.
+bool parseContentId(const std::string& name, uint8_t id[16]) {
+    if (name.size() < 32) return false;
+    for (int i = 0; i < 16; i++) {
+        unsigned v = 0;
+        if (sscanf(name.c_str() + i * 2, "%2x", &v) != 1) return false;
+        id[i] = uint8_t(v);
+    }
+    return true;
+}
+
 class SwitchInstaller;
 
 // One run of the installer over a single .nsp.
@@ -62,6 +74,7 @@ public:
     ~Job();
 
     bool run();
+    bool inspect(nsp::PackageInfo& out);
 
     std::string error;
     bool canceled = false;
@@ -93,6 +106,7 @@ private:
     bool openServices();
     bool installMeta(const nsp::Entry& entry);
     bool writeContent(const nsp::Entry& entry, const uint8_t id[16], const uint8_t* fullHash, NcmPlaceHolderId& out);
+    Result openContent(const NcmPlaceHolderId& placeholder, FsFileSystemType type, FsFileSystem& fs);
     bool readMeta(const NcmPlaceHolderId& placeholder, nsp::Meta& meta);
     std::vector<InstalledKey> installedKeys(u64 applicationId);
     bool importTickets();
@@ -104,6 +118,7 @@ private:
     std::string path_;
     bool sd_;
     bool allowDowngrade_;
+    bool report_ = true;  // progress goes to the install status; inspections don't report any
     FILE* file_ = nullptr;
     std::vector<nsp::Entry> entries_;
     std::vector<uint8_t> buffer_;
@@ -123,6 +138,7 @@ public:
 
     bool start(const std::string& path, nsp::Storage storage, bool allowDowngrade) override {
         if (busy_.exchange(true)) return false;
+        cancel_ = true;
         thread_.join();
         cancel_ = false;
         {
@@ -161,6 +177,36 @@ public:
 
     void cancel() override { cancel_ = true; }
 
+    void inspect(const std::string& path) override {
+        if (busy_) return;
+        cancel_ = true;
+        thread_.join();
+        cancel_ = false;
+        {
+            std::lock_guard<std::mutex> lock(mutex_);
+            info_ = nsp::PackageInfo();
+            info_.path = path;
+        }
+        bool ok = thread_.start([this, path] {
+            Job job(*this, core_, path, nsp::Storage::SdCard, false);
+            nsp::PackageInfo info;
+            if (!job.inspect(info)) core_.log("Couldn't inspect %s: %s", path.c_str(), job.error.c_str());
+            info.path = path;
+            info.done = true;
+            std::lock_guard<std::mutex> lock(mutex_);
+            if (info_.path == path) info_ = std::move(info);
+        }, 128 * 1024);
+        if (!ok) {
+            std::lock_guard<std::mutex> lock(mutex_);
+            info_.done = true;
+        }
+    }
+
+    nsp::PackageInfo inspection() const override {
+        std::lock_guard<std::mutex> lock(mutex_);
+        return info_;
+    }
+
     bool canceled() const { return cancel_; }
     void setStep(nsp::InstallStatus::Step step) {
         std::lock_guard<std::mutex> lock(mutex_);
@@ -179,6 +225,7 @@ private:
     ls::Core& core_;
     mutable std::mutex mutex_;
     nsp::InstallStatus status_;
+    nsp::PackageInfo info_;
     std::atomic<bool> busy_{false};
     std::atomic<bool> cancel_{false};
     plat::Thread thread_;
@@ -279,7 +326,7 @@ bool Job::writeContent(const nsp::Entry& entry, const uint8_t id[16], const uint
         rc = ncmContentStorageWritePlaceHolder(cs, &out, at, buffer_.data(), n);
         if (R_FAILED(rc)) return fail("Couldn't write " + entry.name, rc);
         at += n;
-        owner_.addDone(n);
+        if (report_) owner_.addDone(n);
     }
     uint8_t hash[32];
     sha256ContextGetHash(&sha, hash);
@@ -290,46 +337,131 @@ bool Job::writeContent(const nsp::Entry& entry, const uint8_t id[16], const uint
     return true;
 }
 
-bool Job::readMeta(const NcmPlaceHolderId& placeholder, nsp::Meta& meta) {
+Result Job::openContent(const NcmPlaceHolderId& placeholder, FsFileSystemType type, FsFileSystem& fs) {
     NcmContentStorage* cs = &stores_[0].cs;
     if (hosversionAtLeast(3, 0, 0)) ncmContentStorageFlushPlaceHolder(cs);
     char path[FS_MAX_PATH] = {};
     Result rc = ncmContentStorageGetPlaceHolderPath(cs, path, sizeof(path), &placeholder);
-    if (R_FAILED(rc)) return fail("Couldn't find the package metadata", rc);
-
+    if (R_FAILED(rc)) return rc;
     // Newer firmware wants the program id of the content when opening it; it can be read without keys.
     u64 programId = 0;
     if (hosversionAtLeast(17, 0, 0) && R_FAILED(fsGetProgramId(&programId, path, FsContentAttributes_All))) programId = 0;
-    FsFileSystem fs;
-    rc = fsOpenFileSystemWithId(&fs, programId, FsFileSystemType_ContentMeta, path, FsContentAttributes_All);
-    if (R_FAILED(rc) && programId) rc = fsOpenFileSystemWithId(&fs, 0, FsFileSystemType_ContentMeta, path, FsContentAttributes_All);
-    if (R_FAILED(rc)) return fail("Couldn't open the package metadata. The game may need a newer system version", rc);
+    rc = fsOpenFileSystemWithId(&fs, programId, type, path, FsContentAttributes_All);
+    if (R_FAILED(rc) && programId) rc = fsOpenFileSystemWithId(&fs, 0, type, path, FsContentAttributes_All);
+    return rc;
+}
 
-    std::string name;
+// The first file in the root of fs whose name passes `match`, or "" when there is none.
+static std::string findFile(FsFileSystem& fs, const std::function<bool(const std::string&)>& match) {
+    std::string found;
     FsDir dir;
-    if (R_SUCCEEDED(fsFsOpenDirectory(&fs, "/", FsDirOpenMode_ReadFiles, &dir))) {
-        FsDirectoryEntry e;
-        s64 count = 0;
-        while (name.empty() && R_SUCCEEDED(fsDirRead(&dir, &count, 1, &e)) && count == 1) {
-            if (util::endsWith(util::toLower(e.name), ".cnmt")) name = std::string("/") + e.name;
-        }
-        fsDirClose(&dir);
+    if (R_FAILED(fsFsOpenDirectory(&fs, "/", FsDirOpenMode_ReadFiles, &dir))) return found;
+    FsDirectoryEntry e;
+    s64 count = 0;
+    while (found.empty() && R_SUCCEEDED(fsDirRead(&dir, &count, 1, &e)) && count == 1) {
+        if (match(e.name)) found = std::string("/") + e.name;
     }
-    std::string data;
+    fsDirClose(&dir);
+    return found;
+}
+
+static bool readFile(FsFileSystem& fs, const std::string& name, std::string& out, s64 maxSize) {
+    out.clear();
     FsFile file;
-    if (!name.empty() && R_SUCCEEDED(rc = fsFsOpenFile(&fs, name.c_str(), FsOpenMode_Read, &file))) {
-        s64 size = 0;
-        u64 got = 0;
-        if (R_SUCCEEDED(rc = fsFileGetSize(&file, &size)) && size > 0 && size < 16 * 1024 * 1024) {
-            data.resize(size_t(size));
-            rc = fsFileRead(&file, 0, data.data(), data.size(), FsReadOption_None, &got);
-            if (R_SUCCEEDED(rc) && got != data.size()) data.clear();
-        }
-        fsFileClose(&file);
+    if (name.empty() || R_FAILED(fsFsOpenFile(&fs, name.c_str(), FsOpenMode_Read, &file))) return false;
+    s64 size = 0;
+    u64 got = 0;
+    if (R_SUCCEEDED(fsFileGetSize(&file, &size)) && size > 0 && size <= maxSize) {
+        out.resize(size_t(size));
+        if (R_FAILED(fsFileRead(&file, 0, out.data(), out.size(), FsReadOption_None, &got)) || got != out.size()) out.clear();
     }
+    fsFileClose(&file);
+    return !out.empty();
+}
+
+bool Job::readMeta(const NcmPlaceHolderId& placeholder, nsp::Meta& meta) {
+    FsFileSystem fs;
+    Result rc = openContent(placeholder, FsFileSystemType_ContentMeta, fs);
+    if (R_FAILED(rc)) return fail("Couldn't open the package metadata. The game may need a newer system version", rc);
+    std::string data;
+    readFile(fs, findFile(fs, [](const std::string& n) { return util::endsWith(util::toLower(n), ".cnmt"); }), data, 16 * 1024 * 1024);
     fsFsClose(&fs);
-    if (data.empty()) return fail("Couldn't read the package metadata", name.empty() ? 0 : rc);
+    if (data.empty()) return fail("Couldn't read the package metadata");
     return nsp::parseMeta(data, meta, error);
+}
+
+// Title and icon from control data: a control.nacp and icon_<Language>.dat files.
+static void readControl(FsFileSystem& fs, nsp::PackageInfo& out) {
+    std::string nacp;
+    if (readFile(fs, "/control.nacp", nacp, sizeof(NacpStruct)) && nacp.size() == sizeof(NacpStruct)) {
+        auto* n = reinterpret_cast<NacpStruct*>(nacp.data());
+        NacpLanguageEntry* lang = nullptr;
+        if (R_SUCCEEDED(nacpGetLanguageEntry(n, &lang)) && lang && lang->name[0]) {
+            out.title.assign(lang->name, strnlen(lang->name, sizeof(lang->name)));
+        }
+        out.displayVersion.assign(n->display_version, strnlen(n->display_version, sizeof(n->display_version)));
+    }
+    std::string icon = findFile(fs, [](const std::string& n) { return n == "icon_AmericanEnglish.dat"; });
+    if (icon.empty()) icon = findFile(fs, [](const std::string& n) { return util::startsWith(n, "icon_"); });
+    readFile(fs, icon, out.icon, 0x20000);
+}
+
+bool Job::inspect(nsp::PackageInfo& out) {
+    report_ = false;
+    if (!nsp::readEntries(path_, entries_, error)) return false;
+    file_ = fopen(path_.c_str(), "rb");
+    if (!file_) return fail("Couldn't open the package");
+    buffer_.resize(1024 * 1024);
+    if (!openServices()) return false;
+
+    // The main content meta decides the title: a game before its update, an update before DLC.
+    auto rank = [](uint8_t type) { return type == nsp::MetaApplication ? 0 : type == nsp::MetaPatch ? 1 : 2; };
+    std::vector<nsp::Meta> metas;
+    for (const auto& e : entries_) {
+        if (!util::endsWith(util::toLower(e.name), ".cnmt.nca") || e.size > 16 * 1024 * 1024) continue;
+        uint8_t id[16];
+        NcmPlaceHolderId ph;
+        nsp::Meta meta;
+        if (!parseContentId(e.name, id) || !writeContent(e, id, nullptr, ph) || !readMeta(ph, meta)) return false;
+        metas.push_back(meta);
+    }
+    if (metas.empty()) return fail("This package has nothing to install");
+    std::stable_sort(metas.begin(), metas.end(), [&](const nsp::Meta& a, const nsp::Meta& b) { return rank(a.type) < rank(b.type); });
+    for (const auto& m : metas) out.types.push_back(m.type);
+    out.version = metas[0].version;
+
+    for (const auto& c : metas[0].contents) {
+        const nsp::Entry* entry = c.type == nsp::ContentControl ? nsp::findEntry(entries_, nsp::hexId(c.id) + ".nca") : nullptr;
+        if (!entry || entry->size > 32 * 1024 * 1024) continue;
+        NcmPlaceHolderId ph;
+        FsFileSystem fs;
+        if (!writeContent(*entry, c.id, c.hash, ph)) return false;
+        // Control data of content with title key encryption only opens once its ticket is installed.
+        Result rc = openContent(ph, FsFileSystemType_ContentControl, fs);
+        if (R_FAILED(rc)) {
+            core_.log("Package control data can't be read before installing (0x%x)", rc);
+            break;
+        }
+        readControl(fs, out);
+        fsFsClose(&fs);
+        break;
+    }
+
+    // DLC has no control data, and some packages can't be read yet; the installed game has the same title and icon.
+    if (out.title.empty() || out.icon.empty()) {
+        auto data = std::make_unique<NsApplicationControlData>();
+        u64 size = 0;
+        if (R_SUCCEEDED(nsGetApplicationControlData(NsApplicationControlSource_Storage, nsp::applicationId(metas[0]), data.get(),
+                                                    sizeof(*data), &size)) &&
+            size > sizeof(data->nacp)) {
+            NacpLanguageEntry* lang = nullptr;
+            if (out.title.empty() && R_SUCCEEDED(nacpGetLanguageEntry(&data->nacp, &lang)) && lang) {
+                out.title.assign(lang->name, strnlen(lang->name, sizeof(lang->name)));
+            }
+            if (out.icon.empty()) out.icon.assign(reinterpret_cast<const char*>(data->icon), size_t(size - sizeof(data->nacp)));
+        }
+    }
+    return true;
 }
 
 std::vector<Job::InstalledKey> Job::installedKeys(u64 applicationId) {
@@ -418,12 +550,7 @@ bool Job::installMeta(const nsp::Entry& entry) {
     owner_.setStep(nsp::InstallStatus::Step::Copying);
 
     uint8_t metaId[16];
-    std::string hex = entry.name.substr(0, 32);
-    for (int i = 0; i < 16; i++) {
-        unsigned v = 0;
-        if (hex.size() < 32 || sscanf(hex.c_str() + i * 2, "%2x", &v) != 1) return fail("The package has an unexpected layout");
-        metaId[i] = uint8_t(v);
-    }
+    if (!parseContentId(entry.name, metaId)) return fail("The package has an unexpected layout");
     NcmPlaceHolderId metaPlaceholder;
     if (!writeContent(entry, metaId, nullptr, metaPlaceholder)) return false;
     nsp::Meta meta;

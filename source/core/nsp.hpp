@@ -85,14 +85,27 @@ struct InstallStatus {
     std::string title;              // name the console shows, once installed
 };
 
+// What a package holds, read before installing it.
+struct PackageInfo {
+    std::string path;
+    bool done = false;                 // the inspection finished; the fields below may still be empty
+    std::vector<uint8_t> types;        // MetaType of each content meta, the main one first
+    uint32_t version = 0;              // of the main content meta
+    std::string title, displayVersion; // from the package's control data, or the installed game's
+    std::string icon;                  // JPEG
+};
+
 // Installs an .nsp on a background thread.
 class Installer {
 public:
     virtual ~Installer() = default;
-    // Returns false while another install is running.
+    // Returns false while another install is running. Stops an inspection that is still running.
     virtual bool start(const std::string& path, Storage storage, bool allowDowngrade) = 0;
     virtual InstallStatus status() const = 0;
     virtual void cancel() = 0;
+    // Reads a package's name, version and icon in the background, leaving nothing installed.
+    virtual void inspect(const std::string& path) {}
+    virtual PackageInfo inspection() const { return {}; }
 };
 
 } // namespace nsp

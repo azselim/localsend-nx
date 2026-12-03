@@ -55,6 +55,24 @@ public:
             return true;
         }
         nsp::InstallStatus status() const override { return status_; }
+        void inspect(const std::string& path) override {
+            info_ = nsp::PackageInfo();
+            info_.path = path;
+            info_.done = true;
+            if (path.find("Sample Game") == std::string::npos) return;
+            info_.title = "Sample Game";
+            util::readFile("assets/icon.jpg", info_.icon);
+            if (path.find("older") != std::string::npos) {
+                info_.types = {nsp::MetaPatch};
+                info_.version = 65536;
+                info_.displayVersion = "1.1.0";
+            } else {
+                info_.types = {nsp::MetaApplication, nsp::MetaPatch, nsp::MetaAddOnContent};
+                info_.displayVersion = "1.0.2";
+            }
+        }
+        nsp::PackageInfo inspection() const override { return info_; }
+        nsp::PackageInfo info_;
         void cancel() override {
             status_.state = nsp::InstallStatus::State::Failed;
             status_.canceled = true;
@@ -513,6 +531,7 @@ int main(int argc, char** argv) {
 
         // Receiving an .nsp offers to install it.
         sendNro("Sample Game [0100ABCD00000000][v0].nsp", std::string(250000, 'n'));
+        frame(app);
         savePng(outDir + "/14-package-prompt.png");
         press(app, ui::BtnA);
         plat::sleepMs(1100);
@@ -522,6 +541,7 @@ int main(int argc, char** argv) {
         frame(app);
         savePng(outDir + "/14c-package-installed.png");
         sendNro("Sample Game older [v65536].nsp", std::string(250000, 'n'));
+        frame(app);
         press(app, ui::BtnLeft);
         press(app, ui::BtnA);
         savePng(outDir + "/14d-package-system-older.png");

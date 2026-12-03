@@ -265,7 +265,12 @@ private:
         std::string path;
         std::string sender;
         uint64_t size = 0;
+        bool inspecting = false, inspected = false;
+        nsp::PackageInfo info;  // without the icon, which is decoded into `icon`
+        Image icon;
     };
+    std::string packageTitle(const PackageOffer& offer) const;
+    std::string packageKind(const PackageOffer& offer) const;
     void offerPackage(const std::string& path, const std::string& sender);
     void acceptPackageOffer();
     void startPackageInstall(bool allowDowngrade);
