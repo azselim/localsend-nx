@@ -11,6 +11,7 @@
 
 #include "platform.hpp"
 #include "util.hpp"
+#include "write_behind.hpp"
 
 namespace {
 
@@ -24,6 +25,7 @@ static_assert(sizeof(StorageRecord) == 0x18);
 
 constexpr u8 kRecordInstalled = 3;
 constexpr size_t kChunk = 4 * 1024 * 1024;
+constexpr uint64_t kQueue = 32 * 1024 * 1024;
 
 // IApplicationManagerInterface commands libnx doesn't wrap.
 Result pushApplicationRecord(Service* am, u64 applicationId, const StorageRecord& record) {
@@ -122,7 +124,6 @@ private:
     bool report_ = true;  // progress goes to the install status; inspections don't report any
     FILE* file_ = nullptr;
     std::vector<nsp::Entry> entries_;
-    std::vector<uint8_t> buffer_;
     Store stores_[2];  // the target first, then the other storage when it's available
     bool ncm_ = false, ns_ = false, nsAmOwned_ = false, es_ = false, ticketsDone_ = false;
     Service nsAm_{}, esSrv_{};
@@ -268,7 +269,6 @@ bool Job::run() {
 
     file_ = fopen(path_.c_str(), "rb");
     if (!file_) return fail("Couldn't open the package");
-    buffer_.resize(kChunk);
     if (!openServices()) return false;
 
     for (const nsp::Entry* meta : metas) {
@@ -318,19 +318,34 @@ bool Job::writeContent(const nsp::Entry& entry, const uint8_t id[16], const uint
     if (fseeko(file_, off_t(entry.offset), SEEK_SET) != 0) return fail("Couldn't read the package");
     Sha256Context sha;
     sha256ContextCreate(&sha);
+    // Reading the package and writing the content both hit the SD card, so they run on separate threads.
+    uint64_t written = 0;
+    Result writeRc = 0;
+    ls::WriteBehind writer([&](const char* data, size_t size) {
+        sha256ContextUpdate(&sha, data, size);
+        writeRc = ncmContentStorageWritePlaceHolder(cs, &out, written, data, size);
+        if (R_FAILED(writeRc)) return false;
+        written += size;
+        if (report_) owner_.addDone(size);
+        return true;
+    }, kChunk, std::min<uint64_t>(kQueue, ls::BufferBudget::shared().limit()));
     for (uint64_t at = 0; at < entry.size;) {
         if (owner_.canceled()) {
+            writer.abort();
             canceled = true;
             return fail("Canceled");
         }
-        size_t n = size_t(std::min<uint64_t>(buffer_.size(), entry.size - at));
-        if (fread(buffer_.data(), 1, n, file_) != n) return fail("Couldn't read the package");
-        sha256ContextUpdate(&sha, buffer_.data(), n);
-        rc = ncmContentStorageWritePlaceHolder(cs, &out, at, buffer_.data(), n);
-        if (R_FAILED(rc)) return fail("Couldn't write " + entry.name, rc);
+        char* chunk = writer.buffer();
+        if (!chunk) break;
+        size_t n = size_t(std::min<uint64_t>(kChunk, entry.size - at));
+        if (fread(chunk, 1, n, file_) != n) {
+            writer.abort();
+            return fail("Couldn't read the package");
+        }
+        writer.commit(n);
         at += n;
-        if (report_) owner_.addDone(n);
     }
+    if (!writer.finish()) return fail("Couldn't write " + entry.name, writeRc);
     uint8_t hash[32];
     sha256ContextGetHash(&sha, hash);
     // Content ids are the first half of the SHA-256 of the content, and the meta lists the full hash.
@@ -461,7 +476,6 @@ bool Job::inspect(nsp::PackageInfo& out) {
     collectIdHints();
     file_ = fopen(path_.c_str(), "rb");
     if (!file_) return fail("Couldn't open the package");
-    buffer_.resize(1024 * 1024);
     if (!openServices()) return false;
 
     // The main content meta decides the title: a game before its update, an update before DLC.

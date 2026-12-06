@@ -15,12 +15,16 @@
 #include "net.hpp"
 #include "tls.hpp"
 #include "util.hpp"
+#include "write_behind.hpp"
 
 namespace ls {
 
 static constexpr int kWorkerCount = 4;
 static constexpr size_t kMaxJsonBody = 32 * 1024 * 1024;
 static constexpr size_t kMaxMessagePreview = 16 * 1024;
+// Received data is written to the SD card in chunks of this size, with up to kWriteQueue waiting per file.
+static constexpr size_t kWriteChunk = 1024 * 1024;
+static constexpr uint64_t kWriteQueue = 16 * 1024 * 1024;
 
 bool Core::startServer(std::string* error) {
     uint16_t port = settings().port;
@@ -435,26 +439,38 @@ void Core::handleUpload(net::Stream& s, http::BodyReader& body, const http::Requ
         revision = incoming_.revision;
     }
 
-    std::vector<char> buf(512 * 1024);
-    setvbuf(out, nullptr, _IOFBF, 1024 * 1024);
+    setvbuf(out, nullptr, _IONBF, 0);
     tls::Sha256 hasher;
     bool hash = !dto.sha256.empty();
+    // The SD card stalls now and then; writing on another thread keeps the connection draining meanwhile.
+    WriteBehind writer([&](const char* data, size_t size) {
+        if (fwrite(data, 1, size, out) != size) return false;
+        if (hash) hasher.update(data, size);
+        return true;
+    }, kWriteChunk, std::min<uint64_t>(kWriteQueue, BufferBudget::shared().limit() / 2));
     uint64_t received = 0;
     uint64_t lastReport = 0;
     std::string error;
-    while (true) {
-        long n = body.read(buf.data(), buf.size());
-        if (n < 0) {
-            error = "connection lost";
-            break;
-        }
-        if (n == 0) break;
-        if (fwrite(buf.data(), 1, size_t(n), out) != size_t(n)) {
+    bool done = false;
+    while (!done) {
+        char* chunk = writer.buffer();
+        if (!chunk) {
             error = dto.size >= 0xFFFFFFFFull ? "file too large for the SD card file system" : "write failed (SD card full?)";
             break;
         }
-        if (hash) hasher.update(buf.data(), size_t(n));
-        received += uint64_t(n);
+        size_t filled = 0;
+        while (filled < writer.chunkSize()) {
+            long n = body.read(chunk + filled, writer.chunkSize() - filled);
+            if (n < 0) error = "connection lost";
+            if (n <= 0) {
+                done = true;
+                break;
+            }
+            filled += size_t(n);
+        }
+        if (!error.empty()) break;
+        writer.commit(filled);
+        received += filled;
         if (received - lastReport >= 256 * 1024) {
             lastReport = received;
             std::lock_guard<std::mutex> lock(mutex_);
@@ -466,6 +482,13 @@ void Core::handleUpload(net::Stream& s, http::BodyReader& body, const http::Requ
                 if (f.dto.id == fileId) f.transferred = received;
             }
         }
+    }
+    if (error.empty()) {
+        if (!writer.finish()) {
+            error = dto.size >= 0xFFFFFFFFull ? "file too large for the SD card file system" : "write failed (SD card full?)";
+        }
+    } else {
+        writer.abort();
     }
     if (fclose(out) != 0 && error.empty()) error = "write failed";
     int status = 200;

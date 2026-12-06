@@ -7,6 +7,7 @@
 #include "core.hpp"
 #include "nsp_install.hpp"
 #include "platform.hpp"
+#include "write_behind.hpp"
 
 namespace {
 
@@ -76,6 +77,7 @@ public:
 
 // Results of the service initialization in userAppInit, logged once the log file is available.
 Result g_socketRc, g_nifmRc, g_plRc, g_romfsRc;
+bool g_bigSocketBuffers = false;
 
 int loadSystemFonts(ui::Font& font) {
     const PlSharedFontType types[] = {
@@ -121,7 +123,14 @@ extern "C" void userAppInit(void) {
     cfg.tcp_rx_buf_max_size = 0x100000;
     cfg.sb_efficiency = 4;
     cfg.num_bsd_sessions = 14;
-    g_socketRc = socketInitialize(&cfg);
+    // Launched as an application there is memory to spare, and a bigger receive window keeps fast senders going.
+    SocketInitConfig roomy = cfg;
+    roomy.tcp_rx_buf_max_size = 0x400000;
+    if (plat::freeMemory() >= (1ull << 30) && R_SUCCEEDED(g_socketRc = socketInitialize(&roomy))) {
+        g_bigSocketBuffers = true;
+    } else {
+        g_socketRc = socketInitialize(&cfg);
+    }
     g_nifmRc = nifmInitialize(NifmServiceType_User);
     g_plRc = plInitialize(PlServiceType_User);
     g_romfsRc = romfsInit();
@@ -138,6 +147,8 @@ int main(int argc, char** argv) {
     ls::Core core;
     core.log("LocalSend NX " APP_VERSION_STRING ", applet type %d", int(appletGetAppletType()));
     core.log("Init: socket 0x%x, nifm 0x%x, pl 0x%x, romfs 0x%x", g_socketRc, g_nifmRc, g_plRc, g_romfsRc);
+    core.log("Memory: %lu MB free, %lu MB for transfer buffers, %s socket buffers", plat::freeMemory() >> 20,
+             ls::BufferBudget::shared().limit() >> 20, g_bigSocketBuffers ? "large" : "normal");
 
     ui::Font font;
     core.log("Loaded %d system fonts", loadSystemFonts(font));

@@ -13,6 +13,12 @@
 - The install prompt shows the game's icon, name and version, and whether the package holds the game, an update or
   DLC. For DLC, and packages whose details can't be read before installing, it uses the installed game's.
 
+### Changed
+
+- Faster receiving and installing. Data is now written to the SD card on a separate thread, so the network keeps
+  receiving while the card is busy, with up to 64 MB of memory set aside for it depending on how much is free. When
+  launched as an application (holding R on a game) the network receive buffer is also larger.
+
 ## 0.1.3 (2026-12-02)
 
 ### Fixed

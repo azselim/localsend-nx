@@ -26,6 +26,9 @@ std::string homebrewMenuPath();
 // Keeps the console awake while transfers run.
 void setKeepAwake(bool awake);
 
+// Memory the app can still allocate.
+uint64_t freeMemory();
+
 // Free bytes on the storage holding dir.
 bool freeSpace(const std::string& dir, uint64_t& bytes);
 

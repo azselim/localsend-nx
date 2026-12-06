@@ -81,6 +81,15 @@ FsFileSystem* sdPath(const std::string& path, std::string& rest) {
 
 } // namespace
 
+uint64_t freeMemory() {
+    u64 total = 0, used = 0;
+    if (R_FAILED(svcGetInfo(&total, InfoType_TotalMemorySize, CUR_PROCESS_HANDLE, 0)) ||
+        R_FAILED(svcGetInfo(&used, InfoType_UsedMemorySize, CUR_PROCESS_HANDLE, 0)) || used > total) {
+        return 0;
+    }
+    return total - used;
+}
+
 bool freeSpace(const std::string& dir, uint64_t& bytes) {
     std::string rest;
     FsFileSystem* fs = sdPath(dir, rest);

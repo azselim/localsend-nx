@@ -77,6 +77,10 @@ std::string defaultSaveDir() {
 
 void setKeepAwake(bool) {}
 
+uint64_t freeMemory() {
+    return 4ull << 30;
+}
+
 bool freeSpace(const std::string& dir, uint64_t& bytes) {
     if (const char* fake = getenv("LSNX_FREE_SPACE")) {
         bytes = strtoull(fake, nullptr, 10);

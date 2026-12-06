@@ -38,8 +38,12 @@ $(OUT)/localsend-ui: $(CORE_OBJ) $(UI_OBJ) $(OUT)/obj/tests/host/ui_host.o $(MBE
 $(OUT)/nsp-test: $(CORE_OBJ) $(OUT)/obj/tests/host/nsp_test.o $(MBEDTLS)
 	$(CXX) -o $@ $^ $(LDFLAGS)
 
-test: $(OUT)/nsp-test
+$(OUT)/write-behind-test: $(CORE_OBJ) $(OUT)/obj/tests/host/write_behind_test.o $(MBEDTLS)
+	$(CXX) -o $@ $^ $(LDFLAGS)
+
+test: $(OUT)/nsp-test $(OUT)/write-behind-test
 	$(OUT)/nsp-test
+	$(OUT)/write-behind-test
 
 clean:
 	rm -rf $(OUT)
