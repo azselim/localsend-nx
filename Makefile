@@ -50,7 +50,7 @@ $(MBEDTLS):
 $(OUT)/obj/%.o: %.cpp $(MBEDTLS)
 	@mkdir -p $(dir $@)
 	@echo $<
-	@$(CXX) $(CXXFLAGS) -MMD -c $< -o $@
+	@$(CXX) $(CXXFLAGS) -MMD -MP -c $< -o $@
 
 $(OUT)/$(TARGET).elf: $(OBJ) $(MBEDTLS)
 	@echo linking $(notdir $@)
