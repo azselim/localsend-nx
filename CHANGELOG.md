@@ -19,6 +19,11 @@
   receiving while the card is busy, with up to 64 MB of memory set aside for it depending on how much is free. When
   launched as an application (holding R on a game) the network receive buffer is also larger.
 
+### Fixed
+
+- Software update no longer fails with "The certificate validity starts in the future" on consoles whose clock is
+  behind.
+
 ## 0.1.3 (2026-12-02)
 
 ### Fixed

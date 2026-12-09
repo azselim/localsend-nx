@@ -307,6 +307,12 @@ bool loadTrustedRoots(const std::string& pemPath, std::string* error) {
         return false;
     }
     mbedtls_ssl_conf_authmode(&g_webConf, MBEDTLS_SSL_VERIFY_REQUIRED);
+    // Consoles that don't sync the time often have a clock that is behind, which would make every
+    // recently issued certificate look not yet valid.
+    mbedtls_ssl_conf_verify(&g_webConf, [](void*, mbedtls_x509_crt*, int, uint32_t* flags) {
+        *flags &= ~uint32_t(MBEDTLS_X509_BADCERT_FUTURE);
+        return 0;
+    }, nullptr);
     mbedtls_ssl_conf_ca_chain(&g_webConf, &g_roots, nullptr);
     mbedtls_ssl_conf_rng(&g_webConf, rng, nullptr);
     g_webReady = true;
