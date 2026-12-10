@@ -523,6 +523,43 @@ int main(int argc, char** argv) {
         press(app, ui::BtnA);
     }
 
+    // A browser asks to send a file over 4 GB.
+    {
+        json::Value info;
+        json::parse("{\"alias\":\"Web browser\",\"version\":\"2.1\",\"deviceModel\":\"MacIntel\",\"deviceType\":\"web\","
+                    "\"fingerprint\":\"mj3x9k2l\",\"port\":0,\"protocol\":\"http\",\"download\":false}",
+                    info);
+        json::Value payload = json::Value::object();
+        payload.set("info", info);
+        json::Value files = json::Value::object();
+        json::Value f = json::Value::object();
+        f.set("id", "w1");
+        f.set("fileName", "bigtest-5gb.bin");
+        f.set("size", 5368709120ull);
+        f.set("fileType", "application/octet-stream");
+        files.set("w1", f);
+        payload.set("files", files);
+        std::thread t([&] {
+            http::ClientRequest req;
+            req.host = "127.0.0.1";
+            req.port = 53340;
+            req.target = ls::kApiPrepareUpload;
+            req.body = payload.dump();
+            req.contentType = "application/json";
+            req.responseTimeoutMs = -1;
+            http::send(req);
+        });
+        for (int i = 0; i < 100 && core.incoming().state != ls::IncomingState::Pending; i++) plat::sleepMs(20);
+        int64_t start = plat::nowMs();
+        frame(app);
+        printf("browser request for 5 GB drawn in %lld ms\n", (long long)(plat::nowMs() - start));
+        savePng(outDir + "/19-browser-request.png");
+        press(app, ui::BtnLeft);
+        press(app, ui::BtnA);
+        t.join();
+        frame(app);
+    }
+
     // Incoming file request, then a slow upload to capture progress.
     std::atomic<bool> uploadStop{false};
     std::thread sender([&] {

@@ -260,6 +260,8 @@ private:
     std::string dataDir_;
 
     std::vector<Device> devices_;
+    // Guards log_ and logFile_ only, so logging works whether or not mutex_ is held.
+    mutable std::mutex logMutex_;
     std::deque<std::string> log_;
     // Open while the debug log setting is on.
     FILE* logFile_ = nullptr;

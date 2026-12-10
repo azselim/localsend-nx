@@ -344,7 +344,7 @@ void Core::clearHistory() {
 }
 
 std::vector<std::string> Core::logLines() const {
-    std::lock_guard<std::mutex> lock(mutex_);
+    std::lock_guard<std::mutex> lock(logMutex_);
     return std::vector<std::string>(log_.begin(), log_.end());
 }
 
@@ -358,7 +358,7 @@ void Core::log(const char* fmt, ...) {
     fprintf(stderr, "[core] %s\n", buf);
 #endif
     std::string line = util::format("[%llu] %s", (unsigned long long)plat::nowMs(), buf);
-    std::lock_guard<std::mutex> lock(mutex_);
+    std::lock_guard<std::mutex> lock(logMutex_);
     if (logFile_) {
         // Flushed per line so the file shows how far the app got if it crashes.
         fprintf(logFile_, "%s\n", line.c_str());
@@ -370,9 +370,15 @@ void Core::log(const char* fmt, ...) {
 
 void Core::updateLogFile() {
     // Caller holds mutex_.
+    std::lock_guard<std::mutex> lock(logMutex_);
     if (settings_.debugLog && !logFile_) {
         util::makeDirs(plat::dataDir());
-        logFile_ = fopen(util::joinPath(plat::dataDir(), "log.txt").c_str(), "w");
+        // The previous run's log is kept, since that is the one that shows a crash or freeze.
+        std::string path = util::joinPath(plat::dataDir(), "log.txt");
+        std::string old = util::joinPath(plat::dataDir(), "log.old.txt");
+        remove(old.c_str());
+        rename(path.c_str(), old.c_str());
+        logFile_ = fopen(path.c_str(), "w");
         if (!logFile_) return;
         // Includes what happened before the setting was loaded, such as startup.
         for (const auto& line : log_) fprintf(logFile_, "%s\n", line.c_str());
