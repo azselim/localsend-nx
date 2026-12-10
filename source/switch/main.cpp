@@ -160,6 +160,7 @@ int main(int argc, char** argv) {
     if (argc > 0 && argv[0] && strncmp(argv[0], "sdmc:/", 6) == 0) services.selfPath = argv[0];
     core.log("Running from %s", services.selfPath.empty() ? "an unknown path" : services.selfPath.c_str());
     services.installer = makeSwitchInstaller(core);
+    core.setPackageInstaller(services.installer.get());
     ui::App app(core, font, services);
     if (!app.loadAssets("romfs:/")) core.log("Logo not found in romfs");
 

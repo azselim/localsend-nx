@@ -1,6 +1,8 @@
 #pragma once
 
 #include <cstdint>
+#include <functional>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -15,6 +17,40 @@ struct Entry {
 
 bool readEntries(const std::string& path, std::vector<Entry>& out, std::string& error);
 const Entry* findEntry(const std::vector<Entry>& entries, const std::string& name);
+// Length of the header, file table included, from its first 16 bytes.
+bool headerSize(const uint8_t head[16], size_t& total, std::string& error);
+bool parseHeader(const std::string& header, uint64_t fileSize, std::vector<Entry>& out, std::string& error);
+
+// Reads an .nsp in a single pass as it arrives: the file table, then the data of each file in the order it's stored.
+class StreamReader {
+public:
+    struct Handler {
+        std::function<bool(const std::vector<Entry>& entries)> header;  // sorted by offset
+        std::function<bool(const Entry& e, uint64_t at, const char* data, size_t size)> data;
+        std::function<bool(const Entry& e)> end;
+    };
+    StreamReader(uint64_t fileSize, Handler handler);
+    // False once the package turned out malformed or a handler returned false.
+    bool write(const char* data, size_t size);
+    // Every file has been read.
+    bool complete() const;
+    // Why write() failed, unless a handler made it fail.
+    const std::string& error() const { return error_; }
+
+private:
+    bool advance();
+    bool fail(const std::string& message);
+
+    uint64_t fileSize_;
+    Handler handler_;
+    std::string header_;
+    size_t headerSize_ = 0;
+    std::vector<Entry> entries_;
+    size_t current_ = 0;
+    bool inEntry_ = false, ready_ = false, failed_ = false;
+    uint64_t pos_ = 0;
+    std::string error_;
+};
 
 // Content meta types, as used by ncm.
 enum MetaType : uint8_t {
@@ -83,6 +119,11 @@ struct InstallStatus {
     uint32_t installedVersion = 0, packageVersion = 0;
     int installed = 0, skipped = 0; // content metas; skipped ones were already installed
     std::string title;              // name the console shows, once installed
+    bool streaming = false;         // installing a package as it arrives, see Installer::stream
+    std::string streamName;         // file name of the package being streamed
+    // A streamed package is older than the installed version; it waits for Installer::answer.
+    bool askDowngrade = false;
+    uint32_t infoRevision = 0;      // changes when inspection() has news about the streamed package
 };
 
 // What a package holds, read before installing it.
@@ -93,6 +134,25 @@ struct PackageInfo {
     uint32_t version = 0;              // of the main content meta
     std::string title, displayVersion; // from the package's control data, or the installed game's
     std::string icon;                  // JPEG
+    std::string installedVersion;      // display version of the game as installed, if it is
+};
+
+// Title id and version from a package name like "Game [0100ABCD12340000][v65536].nsp". Either may be missing.
+void parseFileName(const std::string& name, uint64_t& titleId, bool& hasVersion, uint32_t& version);
+// What a title id is for: a game ends in 000, its update in 800, and anything else is DLC.
+uint8_t guessType(uint64_t titleId);
+bool isPackageName(const std::string& name);
+
+// A package arriving over the network, installed as its bytes come in. Destroying it before finish()
+// succeeded removes whatever was copied.
+class PackageStream {
+public:
+    virtual ~PackageStream() = default;
+    // The package's bytes, in order. False once the install failed; error() says why.
+    virtual bool write(const char* data, size_t size) = 0;
+    // After the last byte: checks every content against its hash and installs it.
+    virtual bool finish() = 0;
+    virtual std::string error() const = 0;
 };
 
 // Installs an .nsp on a background thread.
@@ -106,6 +166,22 @@ public:
     // Reads a package's name, version and icon in the background, leaving nothing installed.
     virtual void inspect(const std::string& path) {}
     virtual PackageInfo inspection() const { return {}; }
+    // Starts installing a package that is about to arrive; nullptr while another install is running.
+    virtual std::unique_ptr<PackageStream> stream(const std::string& name, uint64_t size, Storage storage) { return nullptr; }
+    // Whether a streamed package that is older than the installed version replaces it.
+    virtual void answer(bool replace) {}
+    virtual bool freeSpace(Storage storage, uint64_t& bytes) { return false; }
+    // What can be told about a package from its name alone, with the installed game's title and icon.
+    virtual PackageInfo describe(const std::string& name) {
+        PackageInfo info;
+        uint64_t id = 0;
+        bool hasVersion = false;
+        parseFileName(name, id, hasVersion, info.version);
+        if (id) info.types.push_back(guessType(id));
+        info.path = name;
+        info.done = true;
+        return info;
+    }
 };
 
 } // namespace nsp

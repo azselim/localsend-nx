@@ -5,6 +5,7 @@
 #include <cstdio>
 #include <cstring>
 #include <functional>
+#include <map>
 #include <mutex>
 #include <switch.h>
 #include <vector>
@@ -77,6 +78,11 @@ public:
 
     bool run();
     bool inspect(nsp::PackageInfo& out);
+    // Installing a package as it arrives: the file table, each file's data in order, then finishStream().
+    bool streamHeader(const std::vector<nsp::Entry>& entries);
+    bool streamData(const nsp::Entry& e, uint64_t at, const char* data, size_t size);
+    bool streamEnd(const nsp::Entry& e);
+    bool finishStream();
 
     std::string error;
     bool canceled = false;
@@ -103,11 +109,20 @@ private:
         NcmContentMetaKey key;
         Store* store;
     };
+    // A content that arrived in a streamed package, waiting in its placeholder.
+    struct Arrived {
+        NcmPlaceHolderId placeholder;
+        uint8_t hash[32];
+    };
+    enum class Arrival { Skip, Content, Small };
 
     bool fail(const std::string& message, Result rc = 0);
     bool openServices();
     bool installMeta(const nsp::Entry& entry);
     bool writeContent(const nsp::Entry& entry, const uint8_t id[16], const uint8_t* fullHash, NcmPlaceHolderId& out);
+    // The content in a placeholder: written from the package file, or checked when it arrived streamed.
+    bool content(const nsp::Entry& entry, const uint8_t id[16], const uint8_t* fullHash, NcmPlaceHolderId& out);
+    void learn(const nsp::Entry& e);
     Result openContent(const NcmPlaceHolderId& placeholder, FsFileSystemType type, FsFileSystem& fs, u64 knownId = 0);
     void collectIdHints();
     bool readMeta(const NcmPlaceHolderId& placeholder, nsp::Meta& meta);
@@ -129,6 +144,17 @@ private:
     Service nsAm_{}, esSrv_{};
     std::vector<NcmPlaceHolderId> placeholders_;
     std::vector<u64> idHints_;  // possible program ids, for opening content
+
+    bool streamed_ = false;
+    std::map<std::string, Arrived> arrived_;    // by lowercase file name
+    std::map<std::string, std::string> small_;  // tickets and certificates, by lowercase file name
+    Arrival arrival_ = Arrival::Skip;
+    NcmPlaceHolderId incomingPlaceholder_{};
+    Sha256Context incomingSha_{};
+    std::string incomingSmall_;
+    std::vector<nsp::Meta> learned_;             // metas read while streaming, for the progress screen
+    nsp::PackageInfo info_;
+    bool controlTried_ = false, installedTried_ = false;
 };
 
 class SwitchInstaller : public nsp::Installer {
@@ -210,6 +236,73 @@ public:
         return info_;
     }
 
+    std::unique_ptr<nsp::PackageStream> stream(const std::string& name, uint64_t size, nsp::Storage storage) override;
+    nsp::PackageInfo describe(const std::string& name) override;
+
+    bool freeSpace(nsp::Storage storage, uint64_t& bytes) override {
+        if (!hosversionAtLeast(2, 0, 0) || R_FAILED(ncmInitialize())) return false;
+        NcmContentStorage cs;
+        s64 free = 0;
+        bool ok = R_SUCCEEDED(ncmOpenContentStorage(&cs, storage == nsp::Storage::SdCard ? NcmStorageId_SdCard : NcmStorageId_BuiltInUser));
+        if (ok) {
+            ok = R_SUCCEEDED(ncmContentStorageGetFreeSpaceSize(&cs, &free));
+            ncmContentStorageClose(&cs);
+        }
+        ncmExit();
+        bytes = uint64_t(std::max<s64>(0, free));
+        return ok;
+    }
+
+    void answer(bool replace) override {
+        std::lock_guard<std::mutex> lock(mutex_);
+        if (downgrade_ != Downgrade::Asking) return;
+        downgrade_ = replace ? Downgrade::Replace : Downgrade::Keep;
+        status_.askDowngrade = false;
+    }
+    // A streamed package is older than what's installed; the question shows while the rest arrives.
+    void raiseDowngrade(uint32_t installed, uint32_t package) {
+        std::lock_guard<std::mutex> lock(mutex_);
+        if (downgrade_ != Downgrade::None) return;
+        downgrade_ = Downgrade::Asking;
+        status_.askDowngrade = true;
+        status_.installedVersion = installed;
+        status_.packageVersion = package;
+    }
+    bool awaitDowngrade(uint32_t installed, uint32_t package) {
+        raiseDowngrade(installed, package);
+        while (!cancel_) {
+            {
+                std::lock_guard<std::mutex> lock(mutex_);
+                if (downgrade_ == Downgrade::Replace || downgrade_ == Downgrade::Keep) return downgrade_ == Downgrade::Replace;
+            }
+            plat::sleepMs(50);
+        }
+        return false;
+    }
+    bool downgradeDeclined() const {
+        std::lock_guard<std::mutex> lock(mutex_);
+        return downgrade_ == Downgrade::Keep;
+    }
+    void publish(const nsp::PackageInfo& info) {
+        std::lock_guard<std::mutex> lock(mutex_);
+        std::string path = info_.path;
+        info_ = info;
+        info_.path = path;
+        info_.done = true;
+        status_.infoRevision++;
+    }
+    void endStream(bool ok, const Job& job) {
+        std::lock_guard<std::mutex> lock(mutex_);
+        status_.state = ok ? nsp::InstallStatus::State::Done : nsp::InstallStatus::State::Failed;
+        status_.error = job.error;
+        status_.canceled = job.canceled;
+        status_.askDowngrade = false;
+        status_.installed = job.installed;
+        status_.skipped = job.skipped;
+        status_.title = job.title;
+    }
+    void releaseStream() { busy_ = false; }
+
     bool canceled() const { return cancel_; }
     void setStep(nsp::InstallStatus::Step step) {
         std::lock_guard<std::mutex> lock(mutex_);
@@ -229,6 +322,7 @@ private:
     mutable std::mutex mutex_;
     nsp::InstallStatus status_;
     nsp::PackageInfo info_;
+    enum class Downgrade { None, Asking, Replace, Keep } downgrade_ = Downgrade::None;
     std::atomic<bool> busy_{false};
     std::atomic<bool> cancel_{false};
     plat::Thread thread_;
@@ -352,6 +446,17 @@ bool Job::writeContent(const nsp::Entry& entry, const uint8_t id[16], const uint
     if (memcmp(hash, id, 16) != 0 || (fullHash && memcmp(hash, fullHash, 32) != 0)) {
         return fail(entry.name + " is damaged. Try sending the package again.");
     }
+    return true;
+}
+
+bool Job::content(const nsp::Entry& entry, const uint8_t id[16], const uint8_t* fullHash, NcmPlaceHolderId& out) {
+    if (!streamed_) return writeContent(entry, id, fullHash, out);
+    auto it = arrived_.find(util::toLower(entry.name));
+    if (it == arrived_.end()) return fail("The package is missing " + entry.name);
+    if (memcmp(it->second.hash, id, 16) != 0 || (fullHash && memcmp(it->second.hash, fullHash, 32) != 0)) {
+        return fail(entry.name + " is damaged. Try sending the package again.");
+    }
+    out = it->second.placeholder;
     return true;
 }
 
@@ -556,6 +661,12 @@ bool Job::importTickets() {
         if (util::endsWith(util::toLower(e.name), ".cert")) anyCert = &e;
     }
     auto read = [&](const nsp::Entry& e, std::string& out) {
+        if (streamed_) {
+            auto it = small_.find(util::toLower(e.name));
+            if (it == small_.end() || it->second.empty()) return false;
+            out = it->second;
+            return true;
+        }
         if (e.size == 0 || e.size > 1024 * 1024) return false;
         out.resize(size_t(e.size));
         return fseeko(file_, off_t(e.offset), SEEK_SET) == 0 && fread(out.data(), 1, out.size(), file_) == out.size();
@@ -611,12 +722,12 @@ void Job::removeOld(const nsp::Meta& meta, const std::vector<InstalledKey>& keys
 
 bool Job::installMeta(const nsp::Entry& entry) {
     Store& target = stores_[0];
-    owner_.setStep(nsp::InstallStatus::Step::Copying);
+    if (!streamed_) owner_.setStep(nsp::InstallStatus::Step::Copying);
 
     uint8_t metaId[16];
     if (!parseContentId(entry.name, metaId)) return fail("The package has an unexpected layout");
     NcmPlaceHolderId metaPlaceholder;
-    if (!writeContent(entry, metaId, nullptr, metaPlaceholder)) return false;
+    if (!content(entry, metaId, nullptr, metaPlaceholder)) return false;
     nsp::Meta meta;
     if (!readMeta(metaPlaceholder, meta)) return false;
 
@@ -639,6 +750,14 @@ bool Job::installMeta(const nsp::Entry& entry) {
             skipped++;
             owner_.addTotal(-int64_t(contentBytes));
             return true;
+        }
+        if (k.key.version > meta.version && streamed_) {
+            if (owner_.awaitDowngrade(k.key.version, meta.version)) continue;
+            if (owner_.canceled()) {
+                canceled = true;
+                return fail("Canceled");
+            }
+            return fail("Kept the newer version that's installed");
         }
         if (k.key.version > meta.version && !allowDowngrade_) {
             newerInstalled = true;
@@ -664,13 +783,14 @@ bool Job::installMeta(const nsp::Entry& entry) {
         items.push_back(item);
     }
     s64 freeBytes = 0;
-    if (hosversionAtLeast(2, 0, 0) && R_SUCCEEDED(ncmContentStorageGetFreeSpaceSize(&target.cs, &freeBytes)) && uint64_t(freeBytes) < needed) {
+    if (!streamed_ && hosversionAtLeast(2, 0, 0) && R_SUCCEEDED(ncmContentStorageGetFreeSpaceSize(&target.cs, &freeBytes)) &&
+        uint64_t(freeBytes) < needed) {
         return fail(util::format("Not enough space: it needs %s and %s is free", util::formatSize(needed).c_str(),
                                  util::formatSize(uint64_t(freeBytes)).c_str()));
     }
 
     for (auto& item : items) {
-        if (item.write && !writeContent(*item.entry, item.info.id, item.info.hash, item.placeholder)) return false;
+        if (item.write && !content(*item.entry, item.info.id, item.info.hash, item.placeholder)) return false;
     }
 
     // Nothing on the console has changed up to here; failing earlier only leaves placeholders, which are removed.
@@ -756,6 +876,253 @@ void Job::readTitle(u64 applicationId) {
         size >= sizeof(data->nacp) && R_SUCCEEDED(nacpGetLanguageEntry(&data->nacp, &lang)) && lang && lang->name[0]) {
         title.assign(lang->name, strnlen(lang->name, sizeof(lang->name)));
     }
+}
+
+
+bool Job::streamHeader(const std::vector<nsp::Entry>& entries) {
+    streamed_ = true;
+    entries_ = entries;
+    collectIdHints();
+    bool metas = false, compressed = false;
+    for (const auto& e : entries_) {
+        std::string name = util::toLower(e.name);
+        if (util::endsWith(name, ".cnmt.nca")) metas = true;
+        if (util::endsWith(name, ".ncz")) compressed = true;
+    }
+    if (!metas) return fail(compressed ? "Compressed packages (NSZ) can't be installed yet" : "This package has nothing to install");
+    if (!openServices()) return false;
+
+    // Content that is already installed isn't written again, so only the rest needs room.
+    uint64_t needed = 0;
+    for (const auto& e : entries_) {
+        uint8_t id[16];
+        if (!util::endsWith(util::toLower(e.name), ".nca") || !parseContentId(e.name, id)) continue;
+        NcmContentId cid = contentId(id);
+        bool has = false;
+        if (!(R_SUCCEEDED(ncmContentStorageHas(&stores_[0].cs, &has, &cid)) && has)) needed += e.size;
+    }
+    s64 freeBytes = 0;
+    if (hosversionAtLeast(2, 0, 0) && R_SUCCEEDED(ncmContentStorageGetFreeSpaceSize(&stores_[0].cs, &freeBytes)) &&
+        uint64_t(freeBytes) < needed) {
+        return fail(util::format("Not enough space: it needs %s and %s is free", util::formatSize(needed).c_str(),
+                                 util::formatSize(uint64_t(freeBytes)).c_str()));
+    }
+    return true;
+}
+
+bool Job::streamData(const nsp::Entry& e, uint64_t at, const char* data, size_t size) {
+    if (owner_.downgradeDeclined()) return fail("Kept the newer version that's installed");
+    if (owner_.canceled()) {
+        canceled = true;
+        return fail("Canceled");
+    }
+    NcmContentStorage* cs = &stores_[0].cs;
+    if (at == 0) {
+        std::string name = util::toLower(e.name);
+        uint8_t id[16];
+        arrival_ = Arrival::Skip;
+        if (util::endsWith(name, ".nca") && parseContentId(e.name, id)) {
+            NcmContentId cid = contentId(id);
+            bool has = false;
+            // The meta is always needed, to know what the package holds.
+            bool installed = R_SUCCEEDED(ncmContentStorageHas(cs, &has, &cid)) && has;
+            if (!installed || util::endsWith(name, ".cnmt.nca")) {
+                Result rc = ncmContentStorageGeneratePlaceHolderId(cs, &incomingPlaceholder_);
+                if (R_SUCCEEDED(rc)) rc = ncmContentStorageCreatePlaceHolder(cs, &cid, &incomingPlaceholder_, s64(e.size));
+                if (R_FAILED(rc)) return fail("Couldn't make room for " + e.name, rc);
+                placeholders_.push_back(incomingPlaceholder_);
+                sha256ContextCreate(&incomingSha_);
+                arrival_ = Arrival::Content;
+            }
+        } else if ((util::endsWith(name, ".tik") || util::endsWith(name, ".cert")) && e.size <= 1024 * 1024) {
+            incomingSmall_.clear();
+            arrival_ = Arrival::Small;
+        }
+    }
+    switch (arrival_) {
+        case Arrival::Content: {
+            sha256ContextUpdate(&incomingSha_, data, size);
+            Result rc = ncmContentStorageWritePlaceHolder(cs, &incomingPlaceholder_, at, data, size);
+            if (R_FAILED(rc)) return fail("Couldn't write " + e.name, rc);
+            break;
+        }
+        case Arrival::Small: incomingSmall_.append(data, size); break;
+        case Arrival::Skip: break;
+    }
+    return true;
+}
+
+bool Job::streamEnd(const nsp::Entry& e) {
+    if (e.size == 0) return true;
+    if (arrival_ == Arrival::Small) {
+        small_[util::toLower(e.name)] = std::move(incomingSmall_);
+    } else if (arrival_ == Arrival::Content) {
+        Arrived a;
+        a.placeholder = incomingPlaceholder_;
+        sha256ContextGetHash(&incomingSha_, a.hash);
+        uint8_t id[16];
+        if (parseContentId(e.name, id) && memcmp(a.hash, id, 16) != 0) return fail(e.name + " is damaged. Try sending the package again.");
+        arrived_[util::toLower(e.name)] = a;
+        learn(e);
+    }
+    arrival_ = Arrival::Skip;
+    return true;
+}
+
+// Reads what the package holds as soon as the parts that say so have arrived, for the progress screen.
+// Nothing here stops the install; the same checks run again when it's registered.
+void Job::learn(const nsp::Entry& e) {
+    std::string kept = error;
+    bool changed = false;
+    if (util::endsWith(util::toLower(e.name), ".cnmt.nca")) {
+        nsp::Meta meta;
+        if (readMeta(arrived_[util::toLower(e.name)].placeholder, meta)) {
+            for (const auto& k : installedKeys(nsp::applicationId(meta))) {
+                if (k.key.id == meta.id && k.key.type == meta.type && k.key.version > meta.version) {
+                    owner_.raiseDowngrade(k.key.version, meta.version);
+                }
+            }
+            auto rank = [](uint8_t type) { return type == nsp::MetaApplication ? 0 : type == nsp::MetaPatch ? 1 : 2; };
+            learned_.push_back(meta);
+            std::stable_sort(learned_.begin(), learned_.end(), [&](const nsp::Meta& a, const nsp::Meta& b) { return rank(a.type) < rank(b.type); });
+            info_.types.clear();
+            for (const auto& m : learned_) info_.types.push_back(m.type);
+            info_.version = learned_[0].version;
+            changed = true;
+        }
+    }
+    if (!learned_.empty() && !controlTried_) {
+        for (const auto& c : learned_[0].contents) {
+            if (c.type != nsp::ContentControl) continue;
+            auto it = arrived_.find(nsp::hexId(c.id) + ".nca");
+            if (it == arrived_.end()) break;
+            controlTried_ = true;
+            FsFileSystem fs;
+            // Control data of content with title key encryption only opens once its ticket is installed.
+            if (R_SUCCEEDED(openContent(it->second.placeholder, FsFileSystemType_ContentControl, fs, learned_[0].id))) {
+                readControl(fs, info_);
+                fsFsClose(&fs);
+                changed = true;
+            }
+            break;
+        }
+    }
+    if (!learned_.empty() && !installedTried_ && (info_.title.empty() || info_.icon.empty())) {
+        installedTried_ = true;
+        auto data = std::make_unique<NsApplicationControlData>();
+        u64 size = 0;
+        if (R_SUCCEEDED(nsGetApplicationControlData(NsApplicationControlSource_Storage, nsp::applicationId(learned_[0]), data.get(),
+                                                    sizeof(*data), &size)) &&
+            size > sizeof(data->nacp)) {
+            NacpLanguageEntry* lang = nullptr;
+            if (info_.title.empty() && R_SUCCEEDED(nacpGetLanguageEntry(&data->nacp, &lang)) && lang) {
+                info_.title.assign(lang->name, strnlen(lang->name, sizeof(lang->name)));
+            }
+            if (info_.icon.empty()) info_.icon.assign(reinterpret_cast<const char*>(data->icon), size_t(size - sizeof(data->nacp)));
+            changed = true;
+        }
+    }
+    if (changed) owner_.publish(info_);
+    error = kept;
+}
+
+bool Job::finishStream() {
+    owner_.setStep(nsp::InstallStatus::Step::Registering);
+    for (const auto& e : entries_) {
+        if (util::endsWith(util::toLower(e.name), ".cnmt.nca") && !installMeta(e)) return false;
+    }
+    return true;
+}
+
+// A package being installed as it arrives, for Core's upload handler.
+class StreamedPackage : public nsp::PackageStream {
+public:
+    StreamedPackage(SwitchInstaller& owner, ls::Core& core, const std::string& name, uint64_t size, nsp::Storage storage)
+        : owner_(owner), job_(std::make_unique<Job>(owner, core, name, storage, false)), reader_(size, handler()) {}
+    ~StreamedPackage() override;
+
+    bool write(const char* data, size_t size) override {
+        if (!reader_.write(data, size)) {
+            if (job_->error.empty()) job_->error = reader_.error().empty() ? "Couldn't read the package" : reader_.error();
+            return false;
+        }
+        owner_.addDone(size);
+        return true;
+    }
+
+    bool finish() override {
+        if (!reader_.complete()) {
+            if (job_->error.empty()) job_->error = "The package arrived incomplete. Try sending it again.";
+            return false;
+        }
+        finished_ = job_->finishStream();
+        return finished_;
+    }
+
+    std::string error() const override { return job_->error; }
+
+private:
+    nsp::StreamReader::Handler handler() {
+        nsp::StreamReader::Handler h;
+        h.header = [this](const std::vector<nsp::Entry>& entries) { return job_->streamHeader(entries); };
+        h.data = [this](const nsp::Entry& e, uint64_t at, const char* data, size_t size) { return job_->streamData(e, at, data, size); };
+        h.end = [this](const nsp::Entry& e) { return job_->streamEnd(e); };
+        return h;
+    }
+
+    SwitchInstaller& owner_;
+    std::unique_ptr<Job> job_;
+    nsp::StreamReader reader_;
+    bool finished_ = false;
+};
+
+StreamedPackage::~StreamedPackage() {
+    Job& job = *job_;
+    owner_.endStream(finished_, job);
+    // Closing the job removes the placeholders of anything that wasn't installed.
+    job_.reset();
+    owner_.releaseStream();
+}
+
+std::unique_ptr<nsp::PackageStream> SwitchInstaller::stream(const std::string& name, uint64_t size, nsp::Storage storage) {
+    if (busy_.exchange(true)) return nullptr;
+    cancel_ = true;
+    thread_.join();
+    cancel_ = false;
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        status_ = nsp::InstallStatus();
+        status_.state = nsp::InstallStatus::State::Running;
+        status_.step = nsp::InstallStatus::Step::Copying;
+        status_.streaming = true;
+        status_.total = size;
+        status_.streamName = name;
+        info_ = nsp::PackageInfo();
+        info_.path = name;
+        downgrade_ = Downgrade::None;
+    }
+    return std::make_unique<StreamedPackage>(*this, core_, name, size, storage);
+}
+
+nsp::PackageInfo SwitchInstaller::describe(const std::string& name) {
+    nsp::PackageInfo info = nsp::Installer::describe(name);
+    uint64_t id = 0;
+    bool hasVersion = false;
+    uint32_t version = 0;
+    nsp::parseFileName(name, id, hasVersion, version);
+    if (!id || R_FAILED(nsInitialize())) return info;
+    auto data = std::make_unique<NsApplicationControlData>();
+    u64 size = 0;
+    if (R_SUCCEEDED(nsGetApplicationControlData(NsApplicationControlSource_Storage, nsp::applicationId(nsp::guessType(id), id), data.get(),
+                                                sizeof(*data), &size)) &&
+        size > sizeof(data->nacp)) {
+        NacpLanguageEntry* lang = nullptr;
+        if (R_SUCCEEDED(nacpGetLanguageEntry(&data->nacp, &lang)) && lang) info.title.assign(lang->name, strnlen(lang->name, sizeof(lang->name)));
+        info.installedVersion.assign(data->nacp.display_version, strnlen(data->nacp.display_version, sizeof(data->nacp.display_version)));
+        info.icon.assign(reinterpret_cast<const char*>(data->icon), size_t(size - sizeof(data->nacp)));
+    }
+    nsExit();
+    return info;
 }
 
 } // namespace

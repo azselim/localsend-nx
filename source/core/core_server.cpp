@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <arpa/inet.h>
 #include <cerrno>
 #include <cstdio>
@@ -239,8 +240,12 @@ void Core::handlePrepareUpload(net::Stream& s, http::BodyReader& body, const htt
         }
     }
 
-    uint64_t needed = 0, free = 0;
-    for (const auto& f : files) needed += f.dto.size;
+    // Packages may be installed instead of saved, which is only known once the user answers.
+    uint64_t needed = 0, packageBytes = 0, free = 0;
+    for (const auto& f : files) {
+        if (installer_ && nsp::isPackageName(f.dto.fileName)) packageBytes += f.dto.size;
+        else needed += f.dto.size;
+    }
     if (plat::freeSpace(st.saveDir, free) && needed > free) {
         log("Declined %s: needs %llu bytes, %llu free", sender.alias.c_str(), (unsigned long long)needed,
             (unsigned long long)free);
@@ -293,6 +298,7 @@ void Core::handlePrepareUpload(net::Stream& s, http::BodyReader& body, const htt
         in.revision = incoming_.revision + 1;
         incoming_ = std::move(in);
         decision_ = autoAccept ? 1 : 0;
+        installChoice_ = false;
         revision = incoming_.revision;
     }
     log("Incoming request from %s (%s)", sender.alias.c_str(), ip.c_str());
@@ -326,10 +332,33 @@ void Core::handlePrepareUpload(net::Stream& s, http::BodyReader& body, const htt
         return;
     }
 
+    bool install;
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        install = installChoice_ && installer_;
+    }
+    if (!install && packageBytes > 0 && plat::freeSpace(st.saveDir, free) && needed + packageBytes > free) {
+        std::string why = util::format("They need %s but only %s is free on the SD card.", util::formatSize(needed + packageBytes).c_str(),
+                                       util::formatSize(free).c_str());
+        log("Can't save files from %s: %s", sender.alias.c_str(), why.c_str());
+        {
+            std::lock_guard<std::mutex> lock(mutex_);
+            if (incoming_.revision == revision) {
+                incoming_.state = IncomingState::Failed;
+                incoming_.message = why;
+                incoming_.finishedMs = plat::nowMs();
+            }
+        }
+        http::writeJsonError(s, 500, "Not enough storage space on the receiver", keepAlive);
+        return;
+    }
+
     json::Value reply = json::Value::object();
     {
         std::lock_guard<std::mutex> lock(mutex_);
         incoming_.sessionId = util::uuidV4();
+        incoming_.installStorage = storageChoice_;
+        for (auto& f : incoming_.files) f.install = install && nsp::isPackageName(f.dto.fileName);
         incoming_.saveDir = settings_.saveDir;
         if (settings_.saveSubfolder == "sender") {
             std::string name = incoming_.sender.alias;
@@ -389,6 +418,9 @@ void Core::handleUpload(net::Stream& s, http::BodyReader& body, const http::Requ
     FileDto dto;
     std::string dest;
     FILE* out = nullptr;
+    bool install = false;
+    nsp::Storage storage;
+    nsp::Installer* installer;
     {
         std::lock_guard<std::mutex> lock(mutex_);
         int status = 0;
@@ -413,49 +445,77 @@ void Core::handleUpload(net::Stream& s, http::BodyReader& body, const http::Requ
             return;
         }
 
-        std::string root = incoming_.saveDir;
-        std::string rel = util::sanitizeRelativePath(file->dto.fileName);
-        dest = util::uniquePath(util::joinPath(root, rel));
-        util::makeDirs(util::parentPath(dest));
-        // FAT32 caps plain files just under 4 GB.
-        if (file->dto.size >= 0xFFFFFFFFull && plat::createLargeFile(dest)) {
-            log("Created %s as a large file", dest.c_str());
-            out = fopen(dest.c_str(), "r+b");
-        } else {
-            out = fopen(dest.c_str(), "wb");
-        }
-        if (!out) {
-            file->state = FileState::Failed;
-            file->error = "could not create file";
-            updateIncomingFinished();
-            keepAlive = false;
-            http::writeJsonError(s, 500, "Could not create file", keepAlive);
-            log("Could not create %s", dest.c_str());
-            return;
+        installer = installer_;
+        install = file->install && installer;
+        storage = incoming_.installStorage;
+        if (!install) {
+            std::string root = incoming_.saveDir;
+            std::string rel = util::sanitizeRelativePath(file->dto.fileName);
+            dest = util::uniquePath(util::joinPath(root, rel));
+            util::makeDirs(util::parentPath(dest));
+            // FAT32 caps plain files just under 4 GB.
+            if (file->dto.size >= 0xFFFFFFFFull && plat::createLargeFile(dest)) {
+                log("Created %s as a large file", dest.c_str());
+                out = fopen(dest.c_str(), "r+b");
+            } else {
+                out = fopen(dest.c_str(), "wb");
+            }
+            if (!out) {
+                file->state = FileState::Failed;
+                file->error = "could not create file";
+                updateIncomingFinished();
+                keepAlive = false;
+                http::writeJsonError(s, 500, "Could not create file", keepAlive);
+                log("Could not create %s", dest.c_str());
+                return;
+            }
+            file->path = dest;
         }
         file->state = FileState::Transferring;
-        file->path = dest;
         dto = file->dto;
         revision = incoming_.revision;
     }
+    auto stillReceiving = [&] {
+        std::lock_guard<std::mutex> lock(mutex_);
+        return incoming_.revision == revision && incoming_.state == IncomingState::Receiving;
+    };
 
-    setvbuf(out, nullptr, _IONBF, 0);
+    std::string error;
+    std::unique_ptr<nsp::PackageStream> package;
+    if (install) {
+        // Packages install one at a time, so one sent alongside another waits for it. The grace period
+        // covers the moment between one install finishing and the installer being free again.
+        for (int idle = 0; !(package = installer->stream(dto.fileName, dto.size, storage));) {
+            if (installer->status().state != nsp::InstallStatus::State::Running) idle++;
+            if (idle > 20 || !stillReceiving() || serverStop_ || net::peerClosed(s.fd())) {
+                error = "another package is still installing";
+                break;
+            }
+            plat::sleepMs(100);
+        }
+        if (package) log("Installing %s as it arrives", dto.fileName.c_str());
+    }
+
+    if (out) setvbuf(out, nullptr, _IONBF, 0);
     tls::Sha256 hasher;
     bool hash = !dto.sha256.empty();
+    auto writeError = [&] {
+        if (package) return package->error();
+        return std::string(dto.size >= 0xFFFFFFFFull ? "file too large for the SD card file system" : "write failed (SD card full?)");
+    };
     // The SD card stalls now and then; writing on another thread keeps the connection draining meanwhile.
     WriteBehind writer([&](const char* data, size_t size) {
-        if (fwrite(data, 1, size, out) != size) return false;
+        if (package ? !package->write(data, size) : fwrite(data, 1, size, out) != size) return false;
         if (hash) hasher.update(data, size);
         return true;
     }, kWriteChunk, std::min<uint64_t>(kWriteQueue, BufferBudget::shared().limit() / 2));
     uint64_t received = 0;
     uint64_t lastReport = 0;
-    std::string error;
-    bool done = false;
+    bool done = !error.empty();
     while (!done) {
         char* chunk = writer.buffer();
         if (!chunk) {
-            error = dto.size >= 0xFFFFFFFFull ? "file too large for the SD card file system" : "write failed (SD card full?)";
+            error = writeError();
             break;
         }
         size_t filled = 0;
@@ -484,20 +544,30 @@ void Core::handleUpload(net::Stream& s, http::BodyReader& body, const http::Requ
         }
     }
     if (error.empty()) {
-        if (!writer.finish()) {
-            error = dto.size >= 0xFFFFFFFFull ? "file too large for the SD card file system" : "write failed (SD card full?)";
-        }
+        if (!writer.finish()) error = writeError();
     } else {
         writer.abort();
     }
-    if (fclose(out) != 0 && error.empty()) error = "write failed";
+    if (out && fclose(out) != 0 && error.empty()) error = "write failed";
     int status = 200;
     if (error.empty() && hash && !util::iequals(hasher.finishHex(), dto.sha256)) {
         error = "checksum mismatch";
         status = 422;
     }
+    nsp::InstallStatus installed;
+    if (package && error.empty()) {
+        {
+            std::lock_guard<std::mutex> lock(mutex_);
+            for (auto& f : incoming_.files) {
+                if (f.dto.id == fileId && incoming_.revision == revision) f.transferred = received;
+            }
+        }
+        if (package->finish()) installed = installer->status();
+        else error = package->error();
+    }
+    package.reset();
     if (!error.empty()) {
-        remove(dest.c_str());
+        if (out) remove(dest.c_str());
         if (status == 200) status = 500;
         keepAlive = false;
     }
@@ -510,7 +580,10 @@ void Core::handleUpload(net::Stream& s, http::BodyReader& body, const http::Requ
                 f.transferred = received;
                 f.state = error.empty() ? FileState::Done : FileState::Failed;
                 f.error = error;
-                if (error.empty()) {
+                if (error.empty() && install) {
+                    f.installTitle = installed.title;
+                    f.alreadyInstalled = installed.installed == 0;
+                } else if (error.empty()) {
                     HistoryEntry h;
                     h.fileName = util::baseName(f.path);
                     h.path = f.path;
@@ -539,8 +612,16 @@ void Core::handleCancel(const http::Request& req) {
         incoming_.state = IncomingState::Canceled;
         incoming_.message = "The sender canceled the transfer.";
         incoming_.finishedMs = plat::nowMs();
+        cancelStreamedInstall();
     }
     flushHistory();
+}
+
+void Core::cancelStreamedInstall() {
+    // Caller holds mutex_. A streamed install may be waiting for an answer that will now never come.
+    bool streaming = std::any_of(incoming_.files.begin(), incoming_.files.end(),
+                                 [](const TransferFile& f) { return f.install && f.state == FileState::Transferring; });
+    if (streaming && installer_) installer_->cancel();
 }
 
 Incoming Core::incoming() const {
@@ -548,9 +629,17 @@ Incoming Core::incoming() const {
     return incoming_;
 }
 
-void Core::decideIncoming(bool accept) {
+void Core::decideIncoming(bool accept, bool installPackages, nsp::Storage storage) {
     std::lock_guard<std::mutex> lock(mutex_);
-    if (incoming_.state == IncomingState::Pending) decision_ = accept ? 1 : -1;
+    if (incoming_.state != IncomingState::Pending) return;
+    decision_ = accept ? 1 : -1;
+    installChoice_ = accept && installPackages;
+    storageChoice_ = storage;
+}
+
+void Core::setPackageInstaller(nsp::Installer* installer) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    installer_ = installer;
 }
 
 void Core::cancelIncoming() {
@@ -561,6 +650,7 @@ void Core::cancelIncoming() {
         incoming_.state = IncomingState::Canceled;
         incoming_.message = "You canceled the transfer.";
         incoming_.finishedMs = plat::nowMs();
+        cancelStreamedInstall();
     }
     flushHistory();
 }

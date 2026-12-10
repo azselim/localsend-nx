@@ -41,7 +41,14 @@ void App::render(Canvas& c) {
 
     switch (ctx) {
         case Ctx::Tabs: break;
-        case Ctx::IncomingRequest: renderIncomingRequest(c); break;
+        case Ctx::IncomingRequest:
+            if (packageRequest()) renderPackageRequest(c);
+            else renderIncomingRequest(c);
+            break;
+        case Ctx::DowngradeQuestion:
+            renderProgress(c, true);
+            renderDowngradeQuestion(c);
+            break;
         case Ctx::ReceiveProgress: renderProgress(c, true); break;
         case Ctx::SendProgress: renderProgress(c, false); break;
         case Ctx::Message: renderMessage(c); break;
@@ -477,7 +484,172 @@ void App::renderIncomingRequest(Canvas& c) {
     if (requestButton_ == 0) drawFocusRing(c, declineX, by, bw, bh, 29);
     else drawFocusRing(c, acceptX, by, bw, bh, 29);
     hit(Rect{declineX, by, bw, bh}, [this] { core_.decideIncoming(false); });
-    hit(Rect{acceptX, by, bw, bh}, [this] { core_.decideIncoming(true); });
+    hit(Rect{acceptX, by, bw, bh}, [this] {
+        requestButton_ = 1;
+        requestActivate();
+    });
+}
+
+void App::renderPackageRequest(Canvas& c) {
+    renderScrim(c);
+    bool decline = packageChoiceHasDecline();
+    std::vector<const ls::TransferFile*> packages;
+    uint64_t bytes = 0;
+    for (const auto& f : incoming_.files) {
+        if (!nsp::isPackageName(f.dto.fileName)) continue;
+        packages.push_back(&f);
+        bytes += f.dto.size;
+    }
+    // Up to two packages get their icon and details; more are listed by name.
+    bool rich = packages.size() <= 2;
+    size_t shown = rich ? packages.size() : std::min<size_t>(packages.size() > 4 ? 3 : packages.size(), 4);
+    int rowH = rich ? 84 : 30;
+    int headH = decline ? 214 : 188;
+    int listH = int(shown) * rowH + (packages.size() > shown ? 30 : 0);
+    int w = 700, h = headH + listH + 14 + 58 + 40 + 58 + 28;
+    int x = (kScreenW - w) / 2, y = std::max(12, (kContentH - h) / 2 + 8), cx = x + w / 2;
+    c.fillRoundRect(x, y, w, h, 28, theme::surface);
+
+    if (decline) {
+        c.fillCircle(float(cx), float(y + 60), 34, theme::primaryContainer);
+        drawIcon(c, deviceIcon(incoming_.sender.deviceType), float(cx), float(y + 60), 40, theme::onPrimaryContainer);
+        font_.drawCentered(c, cx, y + 102, incoming_.sender.alias, 28, theme::text, true, w - 60);
+        std::string sub = "#" + util::ipSuffix(incoming_.senderIp);
+        if (!incoming_.sender.deviceModel.empty()) sub += "  \xC2\xB7  " + incoming_.sender.deviceModel;
+        font_.drawCentered(c, cx, y + 140, sub, 18, theme::textDim);
+        std::string what = packages.size() == 1
+                               ? util::format(tr("wants to send you a game package (%s)"), util::formatSize(bytes).c_str())
+                               : util::format(tr("wants to send you %zu game packages (%s)"), packages.size(), util::formatSize(bytes).c_str());
+        font_.drawCentered(c, cx, y + 174, what, 21, theme::text, false, w - 60);
+    } else {
+        c.fillCircle(float(cx), float(y + 60), 34, theme::primaryContainer);
+        drawIcon(c, Icon::Install, float(cx), float(y + 60), 38, theme::onPrimaryContainer);
+        font_.drawCentered(c, cx, y + 102, packages.size() == 1 ? tr("Install the game package?") : tr("Install the game packages?"), 28,
+                           theme::text, true, w - 60);
+        font_.drawCentered(c, cx, y + 142, tr("The other files are saved as usual."), 19, theme::textDim, false, w - 60);
+    }
+
+    int rx = x + 40, rw = w - 80, ry = y + headH;
+    for (size_t i = 0; i < shown; i++) {
+        const ls::TransferFile& f = *packages[i];
+        const PackagePreview* p = preview(f.dto.fileName);
+        std::string size = util::formatSize(f.dto.size);
+        if (!rich) {
+            drawIcon(c, Icon::Install, float(rx + 14), float(ry + 14), 22, theme::textDim);
+            font_.draw(c, rx + 40, ry, f.dto.fileName, 19, theme::text, false, rw - 160);
+            font_.drawRight(c, rx + rw, ry, size, 19, theme::textDim);
+            ry += rowH;
+            continue;
+        }
+        int is = 72;
+        if (p && !p->icon.empty()) {
+            c.drawImage(p->icon, rx, ry);
+        } else {
+            c.fillRoundRect(rx, ry, is, is, 16, theme::surfaceHigh);
+            drawIcon(c, Icon::Install, float(rx + is / 2), float(ry + is / 2), 34, theme::textDim);
+        }
+        std::string title = p && !p->info.title.empty() ? p->info.title : f.dto.fileName;
+        int tx = rx + is + 18, tw = rw - is - 18;
+        int sw = font_.measure(size, 18);
+        font_.draw(c, tx, ry + 6, title, 22, theme::text, true, tw - sw - 16);
+        font_.drawRight(c, rx + rw, ry + 9, size, 18, theme::textDim);
+        std::string detail = p ? packageKind(p->info) : "";
+        if (p && !p->info.installedVersion.empty()) {
+            std::string have = util::format(tr("installed: %s"), p->info.installedVersion.c_str());
+            detail = detail.empty() ? have : detail + "  \xC2\xB7  " + have;
+        }
+        if (title != f.dto.fileName && detail.empty()) detail = f.dto.fileName;
+        font_.draw(c, tx, ry + 40, detail, 18, theme::textDim, false, tw);
+        ry += rowH;
+    }
+    if (packages.size() > shown) {
+        font_.draw(c, rx + 40, ry, util::format(tr("and %zu more"), packages.size() - shown), 19, theme::textFaint);
+        ry += 30;
+    }
+
+    int sy = ry + 14, sh = 58;
+    c.fillRoundRect(rx, sy, rw, sh, 14, theme::surfaceHigh);
+    if (requestOnStorage_) drawFocusRing(c, rx, sy, rw, sh, 14);
+    int ty = sy + (sh - font_.lineHeight(20)) / 2;
+    font_.draw(c, rx + 20, ty, tr("Install to"), 20, theme::textDim);
+    int si = installStorage_ == nsp::Storage::SdCard ? 0 : 1;
+    std::string where = si == 0 ? tr("SD card") : tr("System memory");
+    std::string free = storageFreeKnown_[si] ? util::format(tr("%s free"), util::formatSize(storageFree_[si]).c_str()) : "";
+    // Arrows on both sides of the value, which the D-pad changes.
+    int right = rx + rw - 22;
+    float ay = float(sy + sh / 2);
+    float rightArrow[] = {float(right), ay, float(right - 9), ay - 8, float(right - 9), ay + 8};
+    c.fillPolygon(rightArrow, 3, si == 1 ? theme::textFaint : theme::primary);
+    int fx = right - 22;
+    if (!free.empty()) {
+        font_.drawRight(c, fx, ty + 2, free, 17, theme::textDim);
+        fx -= font_.measure(free, 17) + 12;
+    }
+    font_.drawRight(c, fx, ty, where, 20, theme::text, true);
+    int left = fx - font_.measure(where, 20, true) - 14;
+    float leftArrow[] = {float(left - 9), ay, float(left), ay - 8, float(left), ay + 8};
+    c.fillPolygon(leftArrow, 3, si == 0 ? theme::textFaint : theme::primary);
+    hit(Rect{rx, sy, rw, sh}, [this] {
+        requestOnStorage_ = true;
+        installStorage_ = installStorage_ == nsp::Storage::SdCard ? nsp::Storage::System : nsp::Storage::SdCard;
+    });
+    font_.drawCentered(c, cx, sy + sh + 10, tr("Installing happens as it arrives, so the package file takes no space."), 17, theme::textFaint,
+                       false, w - 60);
+
+    std::vector<const char*> labels;
+    if (decline) labels.push_back(tr("Decline"));
+    labels.push_back(tr("Save file"));
+    labels.push_back(tr("Install"));
+    int count = int(labels.size()), bw = decline ? 196 : 230, bh = 58, gap = 14, by = y + h - bh - 28;
+    int bx = cx - (count * bw + (count - 1) * gap) / 2;
+    for (int i = 0; i < count; i++) {
+        int px = bx + i * (bw + gap);
+        bool main = i == count - 1;
+        c.fillRoundRect(px, by, bw, bh, 29, main ? theme::primary : theme::surfaceHigh);
+        font_.drawCentered(c, px + bw / 2, by + bh / 2 - font_.lineHeight(21) / 2, labels[size_t(i)], 21, main ? theme::onPrimary : theme::text,
+                           main, bw - 20);
+        if (!requestOnStorage_ && requestButton_ == i) drawFocusRing(c, px, by, bw, bh, 29);
+        hit(Rect{px, by, bw, bh}, [this, i] {
+            requestOnStorage_ = false;
+            requestButton_ = i;
+            requestActivate();
+        });
+    }
+}
+
+void App::renderDowngradeQuestion(Canvas& c) {
+    renderScrim(c);
+    int w = 680, h = 330, x = (kScreenW - w) / 2, y = (kContentH - h) / 2 + 8, x0 = x + 40, iw = w - 80;
+    c.fillRoundRect(x, y, w, h, 28, theme::surface);
+    const PackagePreview* p = preview(stream_.streamName);
+    int tw = iw;
+    if (p && !p->icon.empty()) {
+        c.drawImage(p->icon, x + w - 40 - p->icon.w, y + 28);
+        tw -= p->icon.w + 20;
+    }
+    font_.draw(c, x0, y + 32, tr("A newer version is installed"), 30, theme::text, true, tw);
+    std::string name = p && !p->info.title.empty() ? p->info.title : stream_.streamName;
+    font_.draw(c, x0, y + 80, name, 21, theme::text, false, tw);
+    std::string detail = util::format(tr("The console has v%u and this package is v%u. Replace it with the older version?"), stream_.installedVersion,
+                                      stream_.packageVersion);
+    int ly = y + 122;
+    for (const auto& line : font_.wrap(detail, 19, iw)) {
+        font_.draw(c, x0, ly, line, 19, theme::textDim);
+        ly += font_.lineHeight(19);
+    }
+    int bw = 220, bh = 58, by = y + h - bh - 28, cx = x + w / 2;
+    int cancelX = cx - bw - 12, anywayX = cx + 12;
+    c.fillRoundRect(cancelX, by, bw, bh, 29, theme::surfaceHigh);
+    font_.drawCentered(c, cancelX + bw / 2, by + bh / 2 - font_.lineHeight(22) / 2, tr("Cancel"), 22, theme::text);
+    c.fillRoundRect(anywayX, by, bw, bh, 29, theme::primary);
+    font_.drawCentered(c, anywayX + bw / 2, by + bh / 2 - font_.lineHeight(22) / 2, tr("Install anyway"), 22, theme::onPrimary, true, bw - 20);
+    drawFocusRing(c, installButton_ == 0 ? cancelX : anywayX, by, bw, bh, 29);
+    hit(Rect{cancelX, by, bw, bh}, [this] {
+        if (nsp::Installer* installer = services_.packageInstaller()) installer->answer(false);
+    });
+    hit(Rect{anywayX, by, bw, bh}, [this] {
+        if (nsp::Installer* installer = services_.packageInstaller()) installer->answer(true);
+    });
 }
 
 void App::renderUpdatePrompt(Canvas& c) {
@@ -651,11 +823,16 @@ void App::renderProgress(Canvas& c, bool receiving) {
     std::string title;
     Color messageColor = theme::textDim;
     bool active = false, waiting = false;
+    bool allInstalled = receiving && !files.empty() &&
+                        std::all_of(files.begin(), files.end(), [](const ls::TransferFile& f) { return f.install; });
     if (receiving) {
         switch (incoming_.state) {
-            case ls::IncomingState::Receiving: title = tr("Receiving files"); active = true; break;
-            case ls::IncomingState::Finished: title = tr("Files received"); messageColor = theme::success;
-                message = util::format(tr("Saved to %s"), incoming_.saveDir.c_str()); break;
+            case ls::IncomingState::Receiving: title = allInstalled ? tr("Installing") : tr("Receiving files"); active = true; break;
+            case ls::IncomingState::Finished:
+                title = allInstalled ? tr("Installed") : tr("Files received");
+                messageColor = theme::success;
+                message = allInstalled ? tr("Find it on the HOME menu.") : util::format(tr("Saved to %s"), incoming_.saveDir.c_str());
+                break;
             case ls::IncomingState::Canceled: title = tr("Transfer canceled"); messageColor = theme::danger; break;
             case ls::IncomingState::Failed: title = tr("Finished with errors"); messageColor = theme::danger; break;
             default: break;
@@ -720,25 +897,47 @@ void App::renderProgress(Canvas& c, bool receiving) {
         const auto& f = files[i];
         int h = rowH - 8;
         c.fillRoundRect(x0, y, w, h, 12, theme::surface);
-        drawIcon(c, fileIcon(f.dto.fileType), float(x0 + 32), float(y + h / 2), 28, theme::textDim);
-        font_.draw(c, x0 + 60, y + 6, f.dto.fileName, 20, theme::text, false, w - 300);
+        const PackagePreview* pv = receiving && f.install ? preview(f.dto.fileName) : nullptr;
+        if (pv && !pv->smallIcon.empty()) {
+            c.drawImage(pv->smallIcon, x0 + 32 - pv->smallIcon.w / 2, y + h / 2 - pv->smallIcon.h / 2);
+        } else {
+            drawIcon(c, f.install ? Icon::Install : fileIcon(f.dto.fileType), float(x0 + 32), float(y + h / 2), 28, theme::textDim);
+        }
+        std::string name = f.dto.fileName;
+        if (!f.installTitle.empty()) name = f.installTitle;
+        else if (pv && !pv->info.title.empty()) name = pv->info.title;
+        if (pv && !packageKind(pv->info).empty()) name += "  \xC2\xB7  " + packageKind(pv->info);
+        font_.draw(c, x0 + 60, y + 6, name, 20, theme::text, false, w - 300);
         font_.drawRight(c, x0 + w - 20, y + 6, util::formatSize(f.dto.size), 18, theme::textFaint);
         int sy = y + 34;
         switch (f.state) {
             case ls::FileState::Transferring: {
+                if (f.install && f.transferred >= f.dto.size) {
+                    font_.draw(c, x0 + 60, sy - 2, tr("Adding it to the HOME menu..."), 16, theme::textFaint, false, w - 90);
+                    break;
+                }
                 float p = f.dto.size ? float(double(f.transferred) / double(f.dto.size)) : 0.0f;
                 drawProgressBar(c, x0 + 60, sy + 5, w - 84, 6, p, theme::surfaceHigh, theme::primary);
                 break;
             }
-            case ls::FileState::Done:
+            case ls::FileState::Done: {
                 drawIcon(c, Icon::Check, float(x0 + 70), float(sy + 8), 18, theme::success);
-                font_.draw(c, x0 + 84, sy - 2, receiving && !f.path.empty() ? f.path : tr("Done"), 16, theme::textFaint, false, w - 120);
+                std::string done = receiving && !f.path.empty() ? f.path : tr("Done");
+                if (f.install) {
+                    done = f.alreadyInstalled ? tr("Already installed")
+                           : incoming_.installStorage == nsp::Storage::SdCard ? tr("Installed to the SD card")
+                                                                              : tr("Installed to system memory");
+                }
+                font_.draw(c, x0 + 84, sy - 2, done, 16, theme::textFaint, false, w - 120);
                 break;
+            }
             case ls::FileState::Failed:
                 font_.draw(c, x0 + 60, sy - 2, tr("Failed: ") + f.error, 16, theme::danger, false, w - 90);
                 break;
             case ls::FileState::Skipped: font_.draw(c, x0 + 60, sy - 2, tr("Skipped"), 16, theme::textFaint); break;
-            case ls::FileState::Queued: font_.draw(c, x0 + 60, sy - 2, tr("Waiting"), 16, theme::textFaint); break;
+            case ls::FileState::Queued:
+                font_.draw(c, x0 + 60, sy - 2, f.install ? tr("Waiting to install") : tr("Waiting"), 16, theme::textFaint);
+                break;
         }
     }
     c.popClip();

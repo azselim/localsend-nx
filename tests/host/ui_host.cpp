@@ -12,6 +12,8 @@
 #include <deque>
 #include <png.h>
 #include <sys/socket.h>
+#include <functional>
+#include <mutex>
 #include <thread>
 #include <unistd.h>
 
@@ -54,7 +56,10 @@ public:
             }
             return true;
         }
-        nsp::InstallStatus status() const override { return status_; }
+        nsp::InstallStatus status() const override {
+            std::lock_guard<std::mutex> lock(mutex_);
+            return status_;
+        }
         void inspect(const std::string& path) override {
             info_ = nsp::PackageInfo();
             info_.path = path;
@@ -71,12 +76,132 @@ public:
                 info_.displayVersion = "1.0.2";
             }
         }
-        nsp::PackageInfo inspection() const override { return info_; }
+        nsp::PackageInfo inspection() const override {
+            std::lock_guard<std::mutex> lock(mutex_);
+            return info_;
+        }
         nsp::PackageInfo info_;
         void cancel() override {
+            std::lock_guard<std::mutex> lock(mutex_);
+            if (streaming_) {
+                canceled_ = true;
+                return;
+            }
             status_.state = nsp::InstallStatus::State::Failed;
             status_.canceled = true;
         }
+        nsp::PackageInfo describe(const std::string& name) override {
+            nsp::PackageInfo info = nsp::Installer::describe(name);
+            if (name.find("Sample Game") != std::string::npos) {
+                info.title = "Sample Game";
+                info.installedVersion = name.find("older") != std::string::npos ? "1.2.0" : "1.0.0";
+                util::readFile("assets/icon.jpg", info.icon);
+            }
+            return info;
+        }
+        bool freeSpace(nsp::Storage storage, uint64_t& bytes) override {
+            bytes = storage == nsp::Storage::SdCard ? 51900000000ull : 13000000000ull;
+            return true;
+        }
+        void answer(bool replace) override {
+            std::lock_guard<std::mutex> lock(mutex_);
+            if (!status_.askDowngrade) return;
+            status_.askDowngrade = false;
+            answer_ = replace ? 1 : -1;
+        }
+
+        // Reads the package with the real stream reader and pretends to install it.
+        class FakeStream : public nsp::PackageStream {
+        public:
+            FakeStream(FakeInstaller& owner, const std::string& name, uint64_t size) : owner_(owner), name_(name), reader_(size, handler()) {}
+            ~FakeStream() override {
+                std::lock_guard<std::mutex> lock(owner_.mutex_);
+                owner_.streaming_ = false;
+                if (!finished_) owner_.status_.state = nsp::InstallStatus::State::Failed;
+            }
+            bool write(const char* data, size_t size) override {
+                {
+                    std::lock_guard<std::mutex> lock(owner_.mutex_);
+                    if (owner_.answer_ < 0) error_ = "Kept the newer version that's installed";
+                    else if (owner_.canceled_) error_ = "Canceled";
+                }
+                if (!error_.empty()) return false;
+                if (!reader_.write(data, size)) {
+                    if (error_.empty()) error_ = reader_.error();
+                    return false;
+                }
+                return true;
+            }
+            bool finish() override {
+                if (!reader_.complete()) {
+                    error_ = "The package arrived incomplete. Try sending it again.";
+                    return false;
+                }
+                while (true) {
+                    std::lock_guard<std::mutex> lock(owner_.mutex_);
+                    if (owner_.canceled_ || owner_.answer_ < 0) {
+                        error_ = "Canceled";
+                        return false;
+                    }
+                    if (!owner_.status_.askDowngrade) break;
+                    owner_.mutex_.unlock();
+                    plat::sleepMs(20);
+                    owner_.mutex_.lock();
+                }
+                std::lock_guard<std::mutex> lock(owner_.mutex_);
+                owner_.status_.state = nsp::InstallStatus::State::Done;
+                owner_.status_.installed = 1;
+                owner_.status_.title = "Sample Game";
+                finished_ = true;
+                return true;
+            }
+            std::string error() const override { return error_; }
+
+        private:
+            nsp::StreamReader::Handler handler() {
+                nsp::StreamReader::Handler h;
+                h.end = [this](const nsp::Entry& e) {
+                    if (!util::endsWith(e.name, ".cnmt.nca")) return true;
+                    std::lock_guard<std::mutex> lock(owner_.mutex_);
+                    owner_.info_.title = "Sample Game";
+                    owner_.info_.types = {nsp::MetaPatch};
+                    owner_.info_.version = 196608;
+                    owner_.info_.displayVersion = name_.find("older") != std::string::npos ? "1.1.0" : "1.3.0";
+                    util::readFile("assets/icon.jpg", owner_.info_.icon);
+                    owner_.status_.infoRevision++;
+                    if (name_.find("older") != std::string::npos) {
+                        owner_.status_.askDowngrade = true;
+                        owner_.status_.installedVersion = 262144;
+                        owner_.status_.packageVersion = 196608;
+                    }
+                    return true;
+                };
+                return h;
+            }
+            FakeInstaller& owner_;
+            std::string name_;
+            nsp::StreamReader reader_;
+            std::string error_;
+            bool finished_ = false;
+        };
+        std::unique_ptr<nsp::PackageStream> stream(const std::string& name, uint64_t size, nsp::Storage) override {
+            std::lock_guard<std::mutex> lock(mutex_);
+            if (streaming_) return nullptr;
+            streaming_ = true;
+            canceled_ = false;
+            answer_ = 0;
+            status_ = nsp::InstallStatus();
+            status_.state = nsp::InstallStatus::State::Running;
+            status_.streaming = true;
+            status_.streamName = name;
+            status_.total = size;
+            info_ = nsp::PackageInfo();
+            info_.path = name;
+            return std::make_unique<FakeStream>(*this, name, size);
+        }
+        mutable std::mutex mutex_;
+        bool streaming_ = false, canceled_ = false;
+        int answer_ = 0;
         void finish() {
             status_.state = nsp::InstallStatus::State::Done;
             status_.done = status_.total;
@@ -210,6 +335,7 @@ int main(int argc, char** argv) {
     font.addFaceFile("/System/Library/Fonts/HelveticaNeue.ttc", 0);
     font.addFaceFile("/System/Library/Fonts/Supplemental/Arial Unicode.ttf", 0);
     HostServices services;
+    core.setPackageInstaller(&services.installer);
     ui::App app(core, font, services);
     if (!app.loadAssets("romfs")) fprintf(stderr, "logo not found\n");
 
@@ -555,6 +681,164 @@ int main(int argc, char** argv) {
         press(app, ui::BtnA);
         qs.quickSave = ls::QuickSave::Off;
         core.applySettings(qs);
+    }
+
+    // Packages installed as they arrive. Builds a small but well-formed package and uploads it slowly.
+    {
+        auto put = [](std::string& b, size_t at, uint64_t v, int bytes) {
+            for (int i = 0; i < bytes; i++) b[at + size_t(i)] = char(v >> (8 * i));
+        };
+        auto package = [&](uint64_t programSize) {
+            std::vector<std::pair<std::string, std::string>> files = {
+                {"0123456789abcdef0123456789abcdef.cnmt.nca", std::string(4096, 'm')},
+                {"00112233445566778899aabbccddeeff.nca", std::string(size_t(programSize), 'p')},
+                {"0100abcd000008000000000000000004.tik", std::string(0x2C0, 't')},
+                {"0100abcd000008000000000000000004.cert", std::string(0x700, 'c')}};
+            std::string names;
+            std::vector<uint32_t> nameAt;
+            for (const auto& f : files) {
+                nameAt.push_back(uint32_t(names.size()));
+                names += f.first + '\0';
+            }
+            std::string out(16 + files.size() * 0x18, '\0');
+            memcpy(out.data(), "PFS0", 4);
+            put(out, 4, files.size(), 4);
+            put(out, 8, names.size(), 4);
+            uint64_t offset = 0;
+            for (size_t i = 0; i < files.size(); i++) {
+                put(out, 16 + i * 0x18, offset, 8);
+                put(out, 16 + i * 0x18 + 8, files[i].second.size(), 8);
+                put(out, 16 + i * 0x18 + 16, nameAt[i], 4);
+                offset += files[i].second.size();
+            }
+            out += names;
+            for (const auto& f : files) out += f.second;
+            return out;
+        };
+        struct Upload {
+            std::string name, data, type;
+        };
+        std::atomic<bool> stop{false};
+        // Asks to send `files`, then uploads them in order; uploads slow down by `delayMs` per piece.
+        auto sendFiles = [&](std::vector<Upload> files, int delayMs) {
+            return std::thread([&stop, files, delayMs] {
+                json::Value payload = json::Value::object();
+                payload.set("info", senderInfo());
+                json::Value list = json::Value::object();
+                for (size_t i = 0; i < files.size(); i++) {
+                    json::Value f = json::Value::object();
+                    f.set("id", util::format("p%zu", i));
+                    f.set("fileName", files[i].name);
+                    f.set("size", (unsigned long long)files[i].data.size());
+                    f.set("fileType", files[i].type);
+                    list.set(util::format("p%zu", i), f);
+                }
+                payload.set("files", list);
+                http::ClientRequest req;
+                req.host = "127.0.0.1";
+                req.port = 53340;
+                req.target = ls::kApiPrepareUpload;
+                req.body = payload.dump();
+                req.contentType = "application/json";
+                req.responseTimeoutMs = -1;
+                req.cancel = &stop;
+                json::Value v;
+                if (!json::parse(http::send(req).body, v)) return;
+                for (size_t i = 0; i < files.size() && !stop; i++) {
+                    std::string id = util::format("p%zu", i);
+                    http::ClientRequest up;
+                    up.host = "127.0.0.1";
+                    up.port = 53340;
+                    up.target = std::string(ls::kApiUpload) +
+                                http::buildQuery({{"sessionId", v["sessionId"].asString()}, {"fileId", id}, {"token", v["files"][id].asString()}});
+                    const std::string& data = files[i].data;
+                    up.streamSize = data.size();
+                    size_t sent = 0;
+                    up.streamRead = [&](void* buf, size_t len) -> long {
+                        if (stop) return -1;
+                        if (delayMs) plat::sleepMs(delayMs);
+                        size_t n = std::min<size_t>(std::min<size_t>(len, 256 * 1024), data.size() - sent);
+                        memcpy(buf, data.data() + sent, n);
+                        sent += n;
+                        return long(n);
+                    };
+                    up.cancel = &stop;
+                    up.responseTimeoutMs = -1;
+                    http::ClientResponse res = http::send(up);
+                    printf("upload %s: %d %s\n", files[i].name.c_str(), res.status, res.body.c_str());
+                }
+            });
+        };
+        auto waitUntil = [&](const std::function<bool()>& done, int ms) {
+            for (int i = 0; i < ms / 20 && !done(); i++) {
+                frame(app);
+                plat::sleepMs(20);
+            }
+            frame(app);
+        };
+        auto fileState = [&](size_t i) {
+            ls::Incoming in = core.incoming();
+            return i < in.files.size() ? in.files[i].state : ls::FileState::Queued;
+        };
+
+        // Only a package: the request itself asks where to install it.
+        std::string update = package(24 * 1024 * 1024);
+        std::thread t = sendFiles({{"Sample Game [0100ABCD00000800][v196608].nsp", update, "application/octet-stream"}}, 60);
+        waitUntil([&] { return core.incoming().state == ls::IncomingState::Pending; }, 3000);
+        savePng(outDir + "/15-package-request.png");
+        press(app, ui::BtnUp);
+        press(app, ui::BtnRight);
+        savePng(outDir + "/15b-package-request-storage.png");
+        press(app, ui::BtnLeft);
+        press(app, ui::BtnDown);
+        press(app, ui::BtnA);
+        waitUntil([&] {
+            ls::Incoming in = core.incoming();
+            return !in.files.empty() && in.files[0].transferred > update.size() / 3;
+        }, 8000);
+        savePng(outDir + "/15c-package-streaming.png");
+        waitUntil([&] { return core.incoming().state == ls::IncomingState::Finished; }, 20000);
+        savePng(outDir + "/15d-package-streamed.png");
+        t.join();
+        printf("streamed install: %s\n", fileState(0) == ls::FileState::Done && core.incoming().files[0].install ? "ok" : "FAILED");
+        press(app, ui::BtnA);
+
+        // A package with other files: the usual request first, then the package question without Decline.
+        std::string photo(900000, 'j');
+        t = sendFiles({{"IMG_2101.jpg", photo, "image/jpeg"},
+                       {"Sample Game [0100ABCD00000800][v196608].nsp", package(2 * 1024 * 1024), "application/octet-stream"}},
+                      0);
+        waitUntil([&] { return core.incoming().state == ls::IncomingState::Pending; }, 3000);
+        savePng(outDir + "/16-mixed-request.png");
+        press(app, ui::BtnA);
+        savePng(outDir + "/16b-mixed-package-choice.png");
+        press(app, ui::BtnB);
+        press(app, ui::BtnA);
+        press(app, ui::BtnLeft);
+        press(app, ui::BtnA);
+        waitUntil([&] { return core.incoming().state == ls::IncomingState::Finished; }, 10000);
+        savePng(outDir + "/16c-mixed-saved.png");
+        t.join();
+        {
+            ls::Incoming in = core.incoming();
+            bool saved = in.files.size() == 2 && !in.files[1].install && util::endsWith(in.files[1].path, ".nsp");
+            printf("mixed request saved the package: %s\n", saved ? "ok" : "FAILED");
+        }
+        press(app, ui::BtnA);
+
+        // An older version than what's installed asks while it arrives.
+        std::string older = package(16 * 1024 * 1024);
+        t = sendFiles({{"Sample Game older [0100ABCD00000800][v196608].nsp", older, "application/octet-stream"}}, 40);
+        waitUntil([&] { return core.incoming().state == ls::IncomingState::Pending; }, 3000);
+        press(app, ui::BtnA);
+        waitUntil([&] { return services.installer.status().askDowngrade; }, 8000);
+        savePng(outDir + "/17-package-downgrade-question.png");
+        press(app, ui::BtnA);  // Cancel is focused
+        waitUntil([&] { return core.incoming().state != ls::IncomingState::Receiving; }, 10000);
+        savePng(outDir + "/17b-package-downgrade-declined.png");
+        t.join();
+        printf("declined downgrade: %s\n", fileState(0) == ls::FileState::Failed ? "ok" : "FAILED");
+        press(app, ui::BtnA);
     }
 
     // Share via link, with a browser asking to download.

@@ -8,6 +8,7 @@
 #include <string>
 #include <vector>
 
+#include "nsp.hpp"
 #include "platform.hpp"
 #include "protocol.hpp"
 #include "settings.hpp"
@@ -41,6 +42,10 @@ struct TransferFile {
     FileState state = FileState::Queued;
     uint64_t transferred = 0;
     std::string error;
+    // Receiving a package that is installed as it arrives instead of saved; installTitle is set once it's in.
+    bool install = false;
+    bool alreadyInstalled = false;
+    std::string installTitle;
 };
 
 struct TransferTotals {
@@ -65,6 +70,7 @@ struct Incoming {
     uint64_t finishedMs = 0;
     std::string message;
     bool autoAccepted = false;
+    nsp::Storage installStorage = nsp::Storage::SdCard;
     uint64_t revision = 0;
 };
 
@@ -161,7 +167,9 @@ public:
     bool popNotice(std::string& out);
 
     Incoming incoming() const;
-    void decideIncoming(bool accept);
+    // With installPackages, .nsp files are installed to `storage` as they arrive instead of being saved.
+    void decideIncoming(bool accept, bool installPackages = false, nsp::Storage storage = nsp::Storage::SdCard);
+    void setPackageInstaller(nsp::Installer* installer);
     void cancelIncoming();
     void closeIncoming();
     bool popMessage(ReceivedMessage& out);
@@ -227,6 +235,7 @@ private:
     void handleDownload(net::Stream& s, const http::Request& req, const std::string& ip, bool& keepAlive);
     static std::vector<TransferFile> buildTransferFiles(const std::vector<SendItem>& items);
     void updateIncomingFinished();
+    void cancelStreamedInstall();
 
     // Discovery
     void discoveryLoop();
@@ -267,6 +276,9 @@ private:
 
     Incoming incoming_;
     int decision_ = 0;
+    bool installChoice_ = false;
+    nsp::Storage storageChoice_ = nsp::Storage::SdCard;
+    nsp::Installer* installer_ = nullptr;
     Share share_;
     std::deque<ReceivedMessage> messages_;
     std::deque<std::string> notices_;

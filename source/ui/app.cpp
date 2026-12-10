@@ -129,12 +129,23 @@ void App::refreshSnapshots() {
     while (core_.popNotice(notice)) toast(notice);
     if (incoming_.state == ls::IncomingState::Pending && incoming_.revision != requestRevision_) {
         requestRevision_ = incoming_.revision;
-        requestButton_ = 1;
+        requestStage_ = 0;
+        requestOnStorage_ = false;
+        previews_.clear();
+        nsp::Installer* installer = services_.packageInstaller();
+        if (installer && requestPackages() > 0) {
+            for (const auto& f : incoming_.files) {
+                if (previews_.size() < 8 && nsp::isPackageName(f.dto.fileName)) updatePreview(installer->describe(f.dto.fileName));
+            }
+            for (int i = 0; i < 2; i++) storageFreeKnown_[i] = installer->freeSpace(nsp::Storage(i), storageFree_[i]);
+        }
+        requestButton_ = packageChoiceHasDecline() ? 2 : 1;
     }
 }
 
 App::Ctx App::context() const {
     if (!nroOffers_.empty()) return Ctx::UpdatePrompt;
+    if (incoming_.state == ls::IncomingState::Receiving && stream_.askDowngrade) return Ctx::DowngradeQuestion;
     // A new transfer request still gets an answer during a long install.
     if (installOpen_ && incoming_.state != ls::IncomingState::Pending) return Ctx::PackageInstall;
     if (!packageOffers_.empty()) return Ctx::PackagePrompt;
@@ -583,7 +594,8 @@ void App::checkReceivedApps() {
     for (const auto& f : incoming_.files) {
         if (f.state != ls::FileState::Done) continue;
         std::string ext = util::toLower(util::extension(f.path));
-        if (ext == "nsp") offerPackage(f.path, incoming_.sender.alias);
+        // Packages the user chose to save stay saved; quick save never asked, so it asks now.
+        if (ext == "nsp" && incoming_.autoAccepted) offerPackage(f.path, incoming_.sender.alias);
         if (ext != "nro") continue;
         NroOffer offer;
         if (!nro::readInfo(f.path, offer.info, true)) continue;
@@ -788,8 +800,12 @@ std::string App::packageTitle(const PackageOffer& offer) const {
 }
 
 std::string App::packageKind(const PackageOffer& offer) const {
+    return packageKind(offer.info);
+}
+
+std::string App::packageKind(const nsp::PackageInfo& info) const {
     std::string out;
-    for (uint8_t type : offer.info.types) {
+    for (uint8_t type : info.types) {
         const char* kind = type == nsp::MetaApplication ? tr("Game")
                            : type == nsp::MetaPatch     ? tr("Update")
                            : type == nsp::MetaAddOnContent ? tr("DLC")
@@ -799,13 +815,99 @@ std::string App::packageKind(const PackageOffer& offer) const {
         out += kind;
     }
     if (out.empty()) return out;
-    if (!offer.info.displayVersion.empty()) return out + "  \xC2\xB7  " + offer.info.displayVersion;
-    return out + util::format("  \xC2\xB7  v%u", offer.info.version);
+    if (!info.displayVersion.empty()) return out + "  \xC2\xB7  " + info.displayVersion;
+    if (info.version == 0 && !info.types.empty() && info.types[0] == nsp::MetaApplication) return out;
+    return out + util::format("  \xC2\xB7  v%u", info.version);
+}
+
+size_t App::requestPackages() const {
+    if (!services_.packageInstaller()) return 0;
+    return size_t(std::count_if(incoming_.files.begin(), incoming_.files.end(),
+                                [](const ls::TransferFile& f) { return nsp::isPackageName(f.dto.fileName); }));
+}
+
+bool App::packageChoiceHasDecline() const {
+    size_t packages = requestPackages();
+    return packages > 0 && packages == incoming_.files.size();
+}
+
+bool App::packageRequest() const {
+    return packageChoiceHasDecline() || (requestStage_ == 1 && requestPackages() > 0);
+}
+
+void App::decidePackages(bool install) {
+    core_.log("%s the packages%s", install ? "Installing" : "Saving",
+              install ? (installStorage_ == nsp::Storage::SdCard ? " to the SD card" : " to system memory") : "");
+    core_.decideIncoming(true, install, installStorage_);
+}
+
+void App::requestActivate() {
+    if (packageRequest()) {
+        bool decline = packageChoiceHasDecline();
+        if (decline && requestButton_ == 0) core_.decideIncoming(false);
+        else decidePackages(requestButton_ == (decline ? 2 : 1));
+        return;
+    }
+    if (requestButton_ == 0) {
+        core_.decideIncoming(false);
+    } else if (requestPackages() > 0) {
+        requestStage_ = 1;
+        requestButton_ = 1;
+        requestOnStorage_ = false;
+    } else {
+        core_.decideIncoming(true);
+    }
+}
+
+const App::PackagePreview* App::preview(const std::string& fileName) const {
+    for (const auto& p : previews_) {
+        if (p.name == fileName) return &p;
+    }
+    return nullptr;
+}
+
+void App::updatePreview(nsp::PackageInfo info) {
+    PackagePreview* p = nullptr;
+    for (auto& existing : previews_) {
+        if (existing.name == info.path) p = &existing;
+    }
+    if (!p) {
+        previews_.push_back(PackagePreview());
+        p = &previews_.back();
+        p->name = info.path;
+    }
+    // Details read from the content replace the guesses from the name, but don't erase what only the guess knew.
+    if (info.title.empty()) info.title = p->info.title;
+    if (info.installedVersion.empty()) info.installedVersion = p->info.installedVersion;
+    if (info.types.empty()) {
+        info.types = p->info.types;
+        info.version = p->info.version;
+    }
+    if (!info.icon.empty()) {
+        p->icon.loadJpegMemory(info.icon, 72, 72);
+        p->smallIcon.loadJpegMemory(info.icon, 44, 44);
+    }
+    info.icon.clear();
+    p->info = std::move(info);
 }
 
 void App::pollPackageInstall() {
     nsp::Installer* installer = services_.packageInstaller();
     if (!installer) return;
+    bool streaming = incoming_.state == ls::IncomingState::Receiving &&
+                     std::any_of(incoming_.files.begin(), incoming_.files.end(), [](const ls::TransferFile& f) { return f.install; });
+    if (streaming) {
+        nsp::InstallStatus previous = stream_;
+        stream_ = installer->status();
+        if (!stream_.streaming) {
+            stream_ = nsp::InstallStatus();
+        } else {
+            if (stream_.infoRevision != previous.infoRevision || stream_.streamName != previous.streamName) updatePreview(installer->inspection());
+            if (stream_.askDowngrade && !previous.askDowngrade) installButton_ = 0;
+        }
+    } else {
+        stream_ = nsp::InstallStatus();
+    }
     if (!packageOffers_.empty() && !installOpen_) {
         PackageOffer& offer = packageOffers_.front();
         if (!offer.inspecting) {
@@ -886,8 +988,37 @@ std::vector<App::Hint> App::hints() {
             break;
         case Ctx::PackageInstall: packageInstallHints(h); break;
         case Ctx::IncomingRequest:
-            h.push_back({'A', requestButton_ == 1 ? tr("Accept") : tr("Decline"), [this] { core_.decideIncoming(requestButton_ == 1); }});
+            if (packageRequest()) {
+                bool decline = packageChoiceHasDecline();
+                int saveButton = decline ? 1 : 0;
+                if (requestOnStorage_) {
+                    h.push_back({'A', tr("Change"), [this] {
+                                     installStorage_ = installStorage_ == nsp::Storage::SdCard ? nsp::Storage::System : nsp::Storage::SdCard;
+                                 }});
+                } else {
+                    const char* label = requestButton_ == saveButton ? tr("Save file") : requestButton_ > saveButton ? tr("Install") : tr("Decline");
+                    h.push_back({'A', label, [this] { requestActivate(); }});
+                }
+                if (decline) {
+                    h.push_back({'B', tr("Decline"), [this] { core_.decideIncoming(false); }});
+                } else {
+                    h.push_back({'B', tr("Back"), [this] {
+                                     requestStage_ = 0;
+                                     requestButton_ = 1;
+                                 }});
+                }
+                break;
+            }
+            h.push_back({'A', requestButton_ == 1 ? tr("Accept") : tr("Decline"), [this] { requestActivate(); }});
             h.push_back({'B', tr("Decline"), [this] { core_.decideIncoming(false); }});
+            break;
+        case Ctx::DowngradeQuestion:
+            h.push_back({'A', installButton_ == 1 ? tr("Install anyway") : tr("Cancel"), [this] {
+                             if (nsp::Installer* installer = services_.packageInstaller()) installer->answer(installButton_ == 1);
+                         }});
+            h.push_back({'B', tr("Cancel"), [this] {
+                             if (nsp::Installer* installer = services_.packageInstaller()) installer->answer(false);
+                         }});
             break;
         case Ctx::ReceiveProgress:
             if (incoming_.state == ls::IncomingState::Receiving) {
@@ -1061,8 +1192,22 @@ void App::navigate(const Input& in) {
             if (dx > 0) installButton_ = 1;
             break;
         case Ctx::IncomingRequest:
+            if (packageRequest()) {
+                if (dy < 0) requestOnStorage_ = true;
+                if (dy > 0) requestOnStorage_ = false;
+                if (requestOnStorage_ && dx) {
+                    installStorage_ = dx < 0 ? nsp::Storage::SdCard : nsp::Storage::System;
+                } else if (dx) {
+                    requestButton_ = std::clamp(requestButton_ + dx, 0, packageChoiceHasDecline() ? 2 : 1);
+                }
+                break;
+            }
             if (dx < 0) requestButton_ = 0;
             if (dx > 0) requestButton_ = 1;
+            break;
+        case Ctx::DowngradeQuestion:
+            if (dx < 0) installButton_ = 0;
+            if (dx > 0) installButton_ = 1;
             break;
         case Ctx::ReceiveProgress:
         case Ctx::SendProgress:

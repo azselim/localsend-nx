@@ -77,6 +77,11 @@ void Core::stop() {
     if (!started_) return;
     stop_ = true;
     sendCancel_ = true;
+    {
+        // An upload may be waiting on a streamed install's question.
+        std::lock_guard<std::mutex> lock(mutex_);
+        if (installer_) installer_->cancel();
+    }
     stopServer();
     discoveryThread_.join();
     registerThread_.join();

@@ -61,7 +61,7 @@ public:
 private:
     enum class Ctx {
         Tabs, IncomingRequest, ReceiveProgress, SendProgress, Message, Share, WebReceive, Browser, Album, History, Log, Editor,
-        UpdatePrompt, PackagePrompt, PackageInstall,
+        UpdatePrompt, PackagePrompt, PackageInstall, DowngradeQuestion,
     };
 
     struct Hint {
@@ -245,6 +245,30 @@ private:
     // Incoming request dialog
     int requestButton_ = 1;
     uint64_t requestRevision_ = 0;
+    // Requests with .nsp packages ask whether to install them as they arrive. With only packages that's
+    // the request itself; with other files too it's a second step after Accept, which has no Decline.
+    size_t requestPackages() const;
+    bool packageRequest() const;
+    bool packageChoiceHasDecline() const;
+    void decidePackages(bool install);
+    void requestActivate();
+    void renderPackageRequest(Canvas& c);
+    int requestStage_ = 0;            // 1 = choosing what happens to the packages, after Accept
+    bool requestOnStorage_ = false;   // the "Install to" row has focus rather than the buttons
+    // What is known about each package of the transfer: from its name before it arrives, then from its content.
+    struct PackagePreview {
+        std::string name;
+        nsp::PackageInfo info;  // without the icon, which is decoded into the images
+        Image icon, smallIcon;
+    };
+    std::vector<PackagePreview> previews_;
+    const PackagePreview* preview(const std::string& fileName) const;
+    void updatePreview(nsp::PackageInfo info);
+    bool storageFreeKnown_[2] = {};
+    uint64_t storageFree_[2] = {};    // SD card, then system memory
+    // A package installing as it arrives.
+    nsp::InstallStatus stream_;
+    void renderDowngradeQuestion(Canvas& c);
 
     // Offer to update when a received transfer contains a LocalSend NX .nro
     uint64_t updateCheckedRevision_ = 0;
@@ -271,6 +295,7 @@ private:
     };
     std::string packageTitle(const PackageOffer& offer) const;
     std::string packageKind(const PackageOffer& offer) const;
+    std::string packageKind(const nsp::PackageInfo& info) const;
     void offerPackage(const std::string& path, const std::string& sender);
     void acceptPackageOffer();
     void startPackageInstall(bool allowDowngrade);
