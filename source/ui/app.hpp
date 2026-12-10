@@ -13,6 +13,7 @@
 #include "i18n.hpp"
 #include "input.hpp"
 #include "nro.hpp"
+#include "title_lookup.hpp"
 #include "updater.hpp"
 #include "thumbs.hpp"
 #include "widgets.hpp"
@@ -233,7 +234,7 @@ private:
     // Settings tab
     ListView settingsList_;
     enum SettingsRow {
-        RowAlias, RowLanguage, RowDiscoverable, RowQuickSave, RowQuickSaveFavorites, RowRequirePin, RowPin, RowSaveDir, RowSaveSubfolder, RowPort,
+        RowAlias, RowLanguage, RowDiscoverable, RowQuickSave, RowQuickSaveFavorites, RowRequirePin, RowPin, RowSaveDir, RowSaveSubfolder, RowLookupTitles, RowPort,
         RowEncryption, RowMulticast, RowDebugLog, RowUpdate, RowCheckUpdates, RowViewLog, RowTroubleshoot, RowDevice, RowIp, RowFingerprint, RowVersion,
     };
     // The setting at each position of the Settings list, -1 for section headers. Filled while rendering.
@@ -260,10 +261,16 @@ private:
         std::string name;
         nsp::PackageInfo info;  // without the icon, which is decoded into the images
         Image icon, smallIcon;
+        // Where the title came from; better sources replace worse ones.
+        enum class Source { FileName, Online, Console } source = Source::FileName;
+        uint64_t applicationId = 0;
+        bool lookingUp = false;   // waiting for api.nlib.cc
     };
     std::vector<PackagePreview> previews_;
     const PackagePreview* preview(const std::string& fileName) const;
-    void updatePreview(nsp::PackageInfo info);
+    void updatePreview(nsp::PackageInfo info, PackagePreview::Source source);
+    void pollTitleLookups();
+    std::unique_ptr<ls::TitleLookup> titles_;
     bool storageFreeKnown_[2] = {};
     uint64_t storageFree_[2] = {};    // SD card, then system memory
     // A package installing as it arrives.

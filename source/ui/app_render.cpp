@@ -362,6 +362,7 @@ void App::renderSettingsTab(Canvas& c) {
             {RowPin, tr("PIN"), settings_.pin.empty() ? tr("Not set") : std::string(settings_.pin.size(), '*'), -1, false},
             {RowSaveDir, tr("Save to folder"), settings_.saveDir, -1, false},
             {RowSaveSubfolder, tr("Subfolders"), settings_.saveSubfolder == "sender" ? tr("By sender") : settings_.saveSubfolder == "date" ? tr("By date") : tr("None"), -1, false},
+            {RowLookupTitles, tr("Look up game info online"), "", settings_.lookupTitles ? 1 : 0, false},
         }},
         {tr("Network"), {
             {RowAlias, tr("Device name"), settings_.alias, -1, false},
@@ -561,6 +562,7 @@ void App::renderPackageRequest(Canvas& c) {
             std::string have = util::format(tr("installed: %s"), p->info.installedVersion.c_str());
             detail = detail.empty() ? have : detail + "  \xC2\xB7  " + have;
         }
+        if (p && p->lookingUp) detail = detail.empty() ? tr("Looking up details...") : detail + "  \xC2\xB7  " + tr("Looking up details...");
         if (detail.empty()) font_.draw(c, tx, ry + 30, tr("Details appear when it starts installing."), 18, theme::textFaint, false, tw);
         else font_.draw(c, tx, ry + 30, detail, 18, theme::textDim, false, tw);
         if (title != f.dto.fileName) font_.draw(c, tx, ry + 55, f.dto.fileName, 15, theme::textFaint, false, tw);

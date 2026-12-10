@@ -36,6 +36,7 @@ struct Settings {
     bool discoverable = true;
     std::string multicastGroup = "224.0.0.167";
     bool checkUpdates = true;  // look for a newer release on GitHub at startup
+    bool lookupTitles = true;  // fetch names and icons of incoming game packages from api.nlib.cc
     std::string language = "system";  // a code from romfs:/lang, or "system"
     std::vector<FavoriteDevice> favorites;
 

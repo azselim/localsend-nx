@@ -76,6 +76,7 @@ bool App::loadAssets(const std::string& dir) {
 #endif
     updater_ = std::make_unique<ls::Updater>("azselim/localsend-nx", "localsend-nx.nro", version, util::joinPath(dir, "cacert.pem"),
                                              util::joinPath(plat::dataDir(), "update"));
+    titles_ = std::make_unique<ls::TitleLookup>(util::joinPath(dir, "cacert.pem"), util::joinPath(plat::dataDir(), "titles"));
     if (!logo_.loadPng(util::joinPath(dir, "logo.png"))) return false;
     // The official app tints the logo with its accent color in dark mode.
     uint32_t tint = uint32_t(theme::primary.r) | uint32_t(theme::primary.g) << 8 | uint32_t(theme::primary.b) << 16;
@@ -135,8 +136,22 @@ void App::refreshSnapshots() {
         nsp::Installer* installer = services_.packageInstaller();
         if (installer && requestPackages() > 0) {
             for (const auto& f : incoming_.files) {
-                if (previews_.size() < 8 && nsp::isPackageName(f.dto.fileName)) updatePreview(installer->describe(f.dto.fileName));
+                if (previews_.size() >= 8 || !nsp::isPackageName(f.dto.fileName)) continue;
+                nsp::PackageInfo info = installer->describe(f.dto.fileName);
+                // The console only knows titles that are installed, and then tells their installed version.
+                bool console = !info.installedVersion.empty();
+                updatePreview(info, console ? PackagePreview::Source::Console : PackagePreview::Source::FileName);
+                PackagePreview& p = previews_.back();
+                uint64_t id = 0;
+                bool hasVersion = false;
+                uint32_t version = 0;
+                nsp::parseFileName(f.dto.fileName, id, hasVersion, version);
+                if (id && !console && settings_.lookupTitles && titles_) {
+                    p.applicationId = nsp::applicationId(nsp::guessType(id), id);
+                    p.lookingUp = true;
+                }
             }
+            pollTitleLookups();
             for (int i = 0; i < 2; i++) storageFreeKnown_[i] = installer->freeSpace(nsp::Storage(i), storageFree_[i]);
         }
         requestButton_ = packageChoiceHasDecline() ? 2 : 1;
@@ -467,6 +482,10 @@ void App::activateSetting(int row) {
         case RowUpdate: activateUpdate(); break;
         case RowCheckUpdates:
             s.checkUpdates = !s.checkUpdates;
+            core_.applySettings(s);
+            break;
+        case RowLookupTitles:
+            s.lookupTitles = !s.lookupTitles;
             core_.applySettings(s);
             break;
         case RowFingerprint: toast(tr("Fingerprint identifies this device to others")); break;
@@ -866,7 +885,24 @@ const App::PackagePreview* App::preview(const std::string& fileName) const {
     return nullptr;
 }
 
-void App::updatePreview(nsp::PackageInfo info) {
+void App::pollTitleLookups() {
+    if (!titles_) return;
+    for (auto& p : previews_) {
+        if (!p.lookingUp) continue;
+        ls::TitleLookup::Title t = titles_->get(p.applicationId);
+        if (t.state == ls::TitleLookup::Title::State::Pending) continue;
+        p.lookingUp = false;
+        if (t.state != ls::TitleLookup::Title::State::Found || p.source != PackagePreview::Source::FileName) continue;
+        p.info.title = t.name;
+        p.source = PackagePreview::Source::Online;
+        if (!t.icon.empty() && p.icon.empty()) {
+            p.icon.loadJpegMemory(t.icon, 72, 72);
+            p.smallIcon.loadJpegMemory(t.icon, 44, 44);
+        }
+    }
+}
+
+void App::updatePreview(nsp::PackageInfo info, PackagePreview::Source source) {
     PackagePreview* p = nullptr;
     for (auto& existing : previews_) {
         if (existing.name == info.path) p = &existing;
@@ -876,6 +912,9 @@ void App::updatePreview(nsp::PackageInfo info) {
         p = &previews_.back();
         p->name = info.path;
     }
+    if (source < p->source && !info.title.empty()) info.title = p->info.title;
+    if (source >= p->source) p->source = source;
+    if (source == PackagePreview::Source::Console) p->lookingUp = false;
     // Details read from the content replace the guesses from the name, but don't erase what only the guess knew.
     if (info.title.empty()) info.title = p->info.title;
     if (info.installedVersion.empty()) info.installedVersion = p->info.installedVersion;
@@ -894,6 +933,7 @@ void App::updatePreview(nsp::PackageInfo info) {
 void App::pollPackageInstall() {
     nsp::Installer* installer = services_.packageInstaller();
     if (!installer) return;
+    pollTitleLookups();
     bool streaming = incoming_.state == ls::IncomingState::Receiving &&
                      std::any_of(incoming_.files.begin(), incoming_.files.end(), [](const ls::TransferFile& f) { return f.install; });
     if (streaming) {
@@ -902,7 +942,9 @@ void App::pollPackageInstall() {
         if (!stream_.streaming) {
             stream_ = nsp::InstallStatus();
         } else {
-            if (stream_.infoRevision != previous.infoRevision || stream_.streamName != previous.streamName) updatePreview(installer->inspection());
+            if (stream_.infoRevision != previous.infoRevision || stream_.streamName != previous.streamName) {
+                updatePreview(installer->inspection(), PackagePreview::Source::Console);
+            }
             if (stream_.askDowngrade && !previous.askDowngrade) installButton_ = 0;
         }
     } else {
