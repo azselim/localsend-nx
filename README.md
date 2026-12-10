@@ -12,7 +12,7 @@
 <p align="center">
   <img alt="Platform: Nintendo Switch homebrew" src="https://img.shields.io/badge/platform-Switch%20homebrew-e60012">
   <img alt="LocalSend protocol v2.1" src="https://img.shields.io/badge/LocalSend%20protocol-v2.1-4fd1bf">
-  <img alt="Version 0.2.0" src="https://img.shields.io/badge/version-0.2.0-555">
+  <img alt="Version 0.3.0" src="https://img.shields.io/badge/version-0.3.0-555">
   <img alt="License: Apache 2.0" src="https://img.shields.io/badge/license-Apache%202.0-blue">
   <img alt="Unofficial" src="https://img.shields.io/badge/status-unofficial-orange">
 </p>
@@ -60,8 +60,8 @@ It's written in C++ against libnx, renders its own UI, and is meant to look and 
   notification tells you when one is out.
 - **Install and update homebrew**: send it any `.nro` and it offers to update the matching app on your SD card
   (LocalSend NX included) or install it to `/switch/` if you don't have it yet.
-- **Install `.nsp` packages**: a received `.nsp` (game, update or DLC) can be installed to the SD card or system
-  memory, and shows up on the HOME menu. Every file is checked against its SHA-256 hash, a newer installed version
+- **Install `.nsp` packages**: a received `.nsp` (game, update or DLC) installs straight from the network to the SD
+  card or system memory as it arrives, without saving the package first, and shows up on the HOME menu. Every file is checked against its SHA-256 hash, a newer installed version
   isn't replaced without asking, and a failed install leaves nothing behind. Needs custom firmware with signature
   patches for most packages. Compressed `.nsz` and `.xci` aren't supported yet.
 

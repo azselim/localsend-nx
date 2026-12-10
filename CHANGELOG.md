@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.3.0 (2026-12-09)
+
+### New
+
+- **Install game packages as they arrive.** When someone sends you an `.nsp`, you can install it straight from the
+  network instead of saving it first, so it no longer needs room on the SD card for both the package and the installed
+  game, and installing finishes when the transfer does. Choose SD card or system memory before it starts; the prompt
+  shows how much space is free on each. If you'd rather keep the file, pick Save file.
+- When a transfer has other files besides packages, accept it as usual, then choose whether its packages are installed
+  or saved.
+- Package names are read loosely: the title id and version are found in most naming styles (brackets, underscores,
+  spaces). If the name has no title id, the full file name is shown and the game's details appear once it starts
+  installing. The file name is always shown beneath the game's details.
+- **Look up game info online.** Packages for games you don't have installed show their official name and icon, looked
+  up on [nlib.cc](https://api.nlib.cc/) and cached on the SD card. Updates and DLC show their game's name. Turn it off
+  in Settings > Receive > Look up game info online.
+- If a package is older than what's installed, LocalSend NX asks before replacing it while the transfer waits.
+
+### Changed
+
+- Quick Save still accepts transfers on its own, but asks whether game packages are installed or saved. B saves them.
+
 ## 0.2.0 (2026-12-09)
 
 ### New
