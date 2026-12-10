@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cstdio>
+#include <cctype>
 #include <cstdlib>
 #include <cstring>
 
@@ -247,18 +248,68 @@ void parseFileName(const std::string& name, uint64_t& titleId, bool& hasVersion,
     titleId = 0;
     hasVersion = false;
     version = 0;
-    for (size_t at = name.find('['); at != std::string::npos; at = name.find('[', at + 1)) {
-        size_t close = name.find(']', at);
-        if (close == std::string::npos) break;
-        std::string inner = name.substr(at + 1, close - at - 1);
-        if (inner.size() == 16 && !titleId && inner.find_first_not_of("0123456789abcdefABCDEF") == std::string::npos) {
-            titleId = strtoull(inner.c_str(), nullptr, 16);
-        } else if (inner.size() > 1 && (inner[0] == 'v' || inner[0] == 'V') && !hasVersion &&
-                   inner.find_first_not_of("0123456789", 1) == std::string::npos && inner.size() <= 11) {
-            unsigned long long v = strtoull(inner.c_str() + 1, nullptr, 10);
-            if (v <= 0xFFFFFFFFull) hasVersion = true, version = uint32_t(v);
+    auto isHex = [](char c) { return isxdigit(static_cast<unsigned char>(c)) != 0; };
+    auto isWord = [](char c) { return isalnum(static_cast<unsigned char>(c)) != 0; };
+    // A title id is 16 hex digits starting with 01, wherever it is: "[0100ABCD12340000]", "_0100ABCD12340000_", ...
+    for (size_t at = 0; at < name.size() && !titleId;) {
+        if (!isHex(name[at])) {
+            at++;
+            continue;
         }
+        size_t end = at;
+        while (end < name.size() && isHex(name[end])) end++;
+        if (end - at == 16 && name.compare(at, 2, "01") == 0 && (end == name.size() || !isWord(name[end]))) {
+            titleId = strtoull(name.substr(at, 16).c_str(), nullptr, 16);
+        }
+        at = end;
     }
+    // The version is a v and digits standing alone: "[v196608]", "_v0", " v65536". "v1.2" is a display version, not this.
+    for (size_t at = 0; at < name.size() && !hasVersion; at++) {
+        if ((name[at] != 'v' && name[at] != 'V') || (at > 0 && isWord(name[at - 1]))) continue;
+        size_t end = at + 1;
+        while (end < name.size() && isdigit(static_cast<unsigned char>(name[end]))) end++;
+        bool dotted = end + 1 < name.size() && name[end] == '.' && isdigit(static_cast<unsigned char>(name[end + 1]));
+        if (end == at + 1 || end - at > 11 || (end < name.size() && isWord(name[end])) || dotted) continue;
+        unsigned long long v = strtoull(name.c_str() + at + 1, nullptr, 10);
+        if (v <= 0xFFFFFFFFull) hasVersion = true, version = uint32_t(v);
+    }
+}
+
+std::string titleFromFileName(const std::string& name) {
+    uint64_t id = 0;
+    bool hasVersion = false;
+    uint32_t version = 0;
+    parseFileName(name, id, hasVersion, version);
+    if (!id) return "";
+    std::string base = name;
+    size_t dot = base.rfind('.');
+    if (dot != std::string::npos) base.resize(dot);
+    // Drops bracketed tags, the id and version wherever they are, and the separators left around them.
+    std::string out;
+    int depth = 0;
+    for (char c : base) {
+        if (c == '[' || c == '(' || c == '{') depth++;
+        else if ((c == ']' || c == ')' || c == '}') && depth > 0) depth--;
+        else if (depth == 0) out += c == '_' ? ' ' : c;
+    }
+    std::string words, word;
+    auto flush = [&] {
+        uint64_t wordId = 0;
+        bool wordHasVersion = false;
+        uint32_t wordVersion = 0;
+        parseFileName(word, wordId, wordHasVersion, wordVersion);
+        bool tag = wordId || (wordHasVersion && word.size() > 1 && (word[0] == 'v' || word[0] == 'V'));
+        if (!word.empty() && !tag) words += (words.empty() ? "" : " ") + word;
+        word.clear();
+    };
+    for (char c : out) {
+        if (c == ' ') flush();
+        else word += c;
+    }
+    flush();
+    while (!words.empty() && (words.back() == '-' || words.back() == ' ')) words.pop_back();
+    while (!words.empty() && (words.front() == '-' || words.front() == ' ')) words.erase(0, 1);
+    return words;
 }
 
 uint8_t guessType(uint64_t titleId) {

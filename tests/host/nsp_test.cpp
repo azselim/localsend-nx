@@ -166,6 +166,21 @@ int main() {
         nsp::parseFileName("plain name [JP].nsp", id, hasVersion, version);
         check(id == 0 && !hasVersion, "names without ids");
         check(nsp::isPackageName("a.NSP") && !nsp::isPackageName("a.nsz") && !nsp::isPackageName("nsp"), "recognizes package names");
+
+        nsp::parseFileName("SMO_0100000000010000_v0.nsp", id, hasVersion, version);
+        check(id == 0x0100000000010000ull && hasVersion && version == 0, "ids and versions outside brackets");
+        nsp::parseFileName("0100000000010800 v196608.nsp", id, hasVersion, version);
+        check(id == 0x0100000000010800ull && hasVersion && version == 196608, "a bare id");
+        nsp::parseFileName("Game v1.2.0 0200000000010000.nsp", id, hasVersion, version);
+        check(id == 0 && !hasVersion, "ignores display versions and ids that don't start with 01");
+        nsp::parseFileName("x01000000000100001.nsp", id, hasVersion, version);
+        check(id == 0, "ignores longer hex runs");
+
+        check(nsp::titleFromFileName("Super Mario Odyssey [0100000000010000][v0] (US).nsp") == "Super Mario Odyssey", "title from a tagged name");
+        check(nsp::titleFromFileName("Super_Mario_Odyssey_0100000000010000_v0.nsp") == "Super Mario Odyssey", "title from an underscored name");
+        check(nsp::titleFromFileName("Celeste - [01002B30028F6000].nsp") == "Celeste", "title without trailing separators");
+        check(nsp::titleFromFileName("[0100000000010000][v0].nsp").empty(), "no title when only tags are left");
+        check(nsp::titleFromFileName("mario odyssey final.nsp").empty(), "no title without an id");
     }
 
     std::string truncated = data.substr(0, data.size() - 10);

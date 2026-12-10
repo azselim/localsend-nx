@@ -536,7 +536,9 @@ void App::renderPackageRequest(Canvas& c) {
         std::string size = util::formatSize(f.dto.size);
         if (!rich) {
             drawIcon(c, Icon::Install, float(rx + 14), float(ry + 14), 22, theme::textDim);
-            font_.draw(c, rx + 40, ry, f.dto.fileName, 19, theme::text, false, rw - 160);
+            std::string label = p && !p->info.title.empty() ? p->info.title : f.dto.fileName;
+            if (p && !packageKind(p->info).empty()) label += "  \xC2\xB7  " + packageKind(p->info);
+            font_.draw(c, rx + 40, ry, label, 19, theme::text, false, rw - 160);
             font_.drawRight(c, rx + rw, ry, size, 19, theme::textDim);
             ry += rowH;
             continue;
@@ -548,18 +550,20 @@ void App::renderPackageRequest(Canvas& c) {
             c.fillRoundRect(rx, ry, is, is, 16, theme::surfaceHigh);
             drawIcon(c, Icon::Install, float(rx + is / 2), float(ry + is / 2), 34, theme::textDim);
         }
+        // Without a title the full file name stands in for it; with one, the file name still shows underneath.
         std::string title = p && !p->info.title.empty() ? p->info.title : f.dto.fileName;
         int tx = rx + is + 18, tw = rw - is - 18;
         int sw = font_.measure(size, 18);
-        font_.draw(c, tx, ry + 6, title, 22, theme::text, true, tw - sw - 16);
-        font_.drawRight(c, rx + rw, ry + 9, size, 18, theme::textDim);
+        font_.draw(c, tx, ry, title, 22, theme::text, true, tw - sw - 16);
+        font_.drawRight(c, rx + rw, ry + 3, size, 18, theme::textDim);
         std::string detail = p ? packageKind(p->info) : "";
         if (p && !p->info.installedVersion.empty()) {
             std::string have = util::format(tr("installed: %s"), p->info.installedVersion.c_str());
             detail = detail.empty() ? have : detail + "  \xC2\xB7  " + have;
         }
-        if (title != f.dto.fileName && detail.empty()) detail = f.dto.fileName;
-        font_.draw(c, tx, ry + 40, detail, 18, theme::textDim, false, tw);
+        if (detail.empty()) font_.draw(c, tx, ry + 30, tr("Details appear when it starts installing."), 18, theme::textFaint, false, tw);
+        else font_.draw(c, tx, ry + 30, detail, 18, theme::textDim, false, tw);
+        if (title != f.dto.fileName) font_.draw(c, tx, ry + 55, f.dto.fileName, 15, theme::textFaint, false, tw);
         ry += rowH;
     }
     if (packages.size() > shown) {

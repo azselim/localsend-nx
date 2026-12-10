@@ -816,7 +816,7 @@ std::string App::packageKind(const nsp::PackageInfo& info) const {
     }
     if (out.empty()) return out;
     if (!info.displayVersion.empty()) return out + "  \xC2\xB7  " + info.displayVersion;
-    if (info.version == 0 && !info.types.empty() && info.types[0] == nsp::MetaApplication) return out;
+    if (info.version == 0) return out;
     return out + util::format("  \xC2\xB7  v%u", info.version);
 }
 

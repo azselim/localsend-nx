@@ -139,6 +139,8 @@ struct PackageInfo {
 
 // Title id and version from a package name like "Game [0100ABCD12340000][v65536].nsp". Either may be missing.
 void parseFileName(const std::string& name, uint64_t& titleId, bool& hasVersion, uint32_t& version);
+// The name in a package file name with the id, version and bracketed tags taken out; empty unless it has an id.
+std::string titleFromFileName(const std::string& name);
 // What a title id is for: a game ends in 000, its update in 800, and anything else is DLC.
 uint8_t guessType(uint64_t titleId);
 bool isPackageName(const std::string& name);
@@ -178,6 +180,7 @@ public:
         bool hasVersion = false;
         parseFileName(name, id, hasVersion, info.version);
         if (id) info.types.push_back(guessType(id));
+        info.title = titleFromFileName(name);
         info.path = name;
         info.done = true;
         return info;
