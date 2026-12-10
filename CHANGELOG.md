@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.3.1 (2026-12-09)
+
+### Fixed
+
+- Receiving a file of 4 GB or more no longer freezes the app after accepting it.
+- With the debug log on, the previous run's log is kept as `log.old.txt`, so a crash or freeze can still be reported
+  after reopening the app.
+
 ## 0.3.0 (2026-12-09)
 
 ### New
