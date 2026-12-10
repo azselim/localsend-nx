@@ -591,7 +591,7 @@ int main(int argc, char** argv) {
         ls::Settings qs = core.settings();
         qs.quickSave = ls::QuickSave::On;
         core.applySettings(qs);
-        auto sendNro = [&](const std::string& name, const std::string& data) {
+        auto upload = [](const std::string& name, const std::string& data) {
             json::Value payload = json::Value::object();
             payload.set("info", senderInfo());
             json::Value files = json::Value::object();
@@ -608,6 +608,7 @@ int main(int argc, char** argv) {
             req.target = ls::kApiPrepareUpload;
             req.body = payload.dump();
             req.contentType = "application/json";
+            req.responseTimeoutMs = -1;
             json::Value v;
             if (json::parse(http::send(req).body, v)) {
                 http::ClientRequest up;
@@ -618,6 +619,27 @@ int main(int argc, char** argv) {
                 up.body = data;
                 http::send(up);
             }
+        };
+        auto sendNro = [&](const std::string& name, const std::string& data) {
+            upload(name, data);
+            plat::sleepMs(200);
+            frame(app);
+        };
+        // Quick save asks about packages; saving one and opening it from History offers to install it.
+        auto saveNsp = [&](const std::string& name, const std::string& data, const std::string& shot) {
+            std::thread t([&] { upload(name, data); });
+            for (int i = 0; i < 100 && core.incoming().state != ls::IncomingState::Pending; i++) plat::sleepMs(20);
+            frame(app);
+            if (!shot.empty()) savePng(outDir + "/" + shot);
+            press(app, ui::BtnB);
+            t.join();
+            frame(app);
+            press(app, ui::BtnA);
+            press(app, ui::BtnB);
+            press(app, ui::BtnUp);
+            press(app, ui::BtnUp);
+            press(app, ui::BtnX);
+            press(app, ui::BtnA);
             plat::sleepMs(200);
             frame(app);
         };
@@ -655,8 +677,9 @@ int main(int argc, char** argv) {
         press(app, ui::BtnA);
         printf("updated app: %s\n", nro::readInfo(installed, info) && info.version == "1.2.0" ? "ok" : "MISSING");
 
-        // Receiving an .nsp offers to install it.
-        sendNro("Sample Game [0100ABCD00000000][v0].nsp", std::string(250000, 'n'));
+        // A saved .nsp can be installed from History.
+        saveNsp("Sample Game [0100ABCD00000000][v0].nsp", std::string(250000, 'n'), "18-quick-save-package.png");
+        printf("quick save asked about the package: %s\n", util::endsWith(core.incoming().files.empty() ? "" : core.incoming().files[0].path, ".nsp") ? "ok" : "FAILED");
         frame(app);
         savePng(outDir + "/14-package-prompt.png");
         press(app, ui::BtnA);
@@ -666,19 +689,20 @@ int main(int argc, char** argv) {
         services.installer.finish();
         frame(app);
         savePng(outDir + "/14c-package-installed.png");
-        sendNro("Sample Game older [v65536].nsp", std::string(250000, 'n'));
+        saveNsp("Sample Game older [v65536].nsp", std::string(250000, 'n'), "");
         frame(app);
         press(app, ui::BtnLeft);
         press(app, ui::BtnA);
         savePng(outDir + "/14d-package-system-older.png");
         press(app, ui::BtnB);
-        sendNro("Broken.nsp", std::string(1000, 'n'));
+        saveNsp("Broken.nsp", std::string(1000, 'n'), "");
         press(app, ui::BtnA);
         services.installer.status_.state = nsp::InstallStatus::State::Failed;
         services.installer.status_.error = "The console didn't accept the package's ticket. Signature patches may be missing (0x1234a05)";
         frame(app);
         savePng(outDir + "/14e-package-failed.png");
         press(app, ui::BtnA);
+        press(app, ui::BtnB);
         qs.quickSave = ls::QuickSave::Off;
         core.applySettings(qs);
     }

@@ -527,7 +527,9 @@ void App::renderPackageRequest(Canvas& c) {
         drawIcon(c, Icon::Install, float(cx), float(y + 60), 38, theme::onPrimaryContainer);
         font_.drawCentered(c, cx, y + 102, packages.size() == 1 ? tr("Install the game package?") : tr("Install the game packages?"), 28,
                            theme::text, true, w - 60);
-        font_.drawCentered(c, cx, y + 142, tr("The other files are saved as usual."), 19, theme::textDim, false, w - 60);
+        std::string sub = packages.size() < incoming_.files.size() ? tr("The other files are saved as usual.")
+                                                                   : util::format(tr("From %s"), incoming_.sender.alias.c_str());
+        font_.drawCentered(c, cx, y + 142, sub, 19, theme::textDim, false, w - 60);
     }
 
     int rx = x + 40, rw = w - 80, ry = y + headH;

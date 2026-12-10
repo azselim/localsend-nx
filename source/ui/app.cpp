@@ -613,8 +613,6 @@ void App::checkReceivedApps() {
     for (const auto& f : incoming_.files) {
         if (f.state != ls::FileState::Done) continue;
         std::string ext = util::toLower(util::extension(f.path));
-        // Packages the user chose to save stay saved; quick save never asked, so it asks now.
-        if (ext == "nsp" && incoming_.autoAccepted) offerPackage(f.path, incoming_.sender.alias);
         if (ext != "nro") continue;
         NroOffer offer;
         if (!nro::readInfo(f.path, offer.info, true)) continue;
@@ -847,11 +845,12 @@ size_t App::requestPackages() const {
 
 bool App::packageChoiceHasDecline() const {
     size_t packages = requestPackages();
-    return packages > 0 && packages == incoming_.files.size();
+    return packages > 0 && packages == incoming_.files.size() && !incoming_.autoAccepted;
 }
 
+// Quick save accepts the request itself, so only the package question is left.
 bool App::packageRequest() const {
-    return packageChoiceHasDecline() || (requestStage_ == 1 && requestPackages() > 0);
+    return requestPackages() > 0 && (packageChoiceHasDecline() || requestStage_ == 1 || incoming_.autoAccepted);
 }
 
 void App::decidePackages(bool install) {
@@ -1043,6 +1042,8 @@ std::vector<App::Hint> App::hints() {
                 }
                 if (decline) {
                     h.push_back({'B', tr("Decline"), [this] { core_.decideIncoming(false); }});
+                } else if (incoming_.autoAccepted) {
+                    h.push_back({'B', tr("Save file"), [this] { decidePackages(false); }});
                 } else {
                     h.push_back({'B', tr("Back"), [this] {
                                      requestStage_ = 0;

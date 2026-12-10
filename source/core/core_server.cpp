@@ -296,8 +296,12 @@ void Core::handlePrepareUpload(net::Stream& s, http::BodyReader& body, const htt
         in.files = std::move(files);
         in.autoAccepted = autoAccept;
         in.revision = incoming_.revision + 1;
+        // Quick save still asks whether game packages are installed or saved.
+        bool packages = installer_ && std::any_of(in.files.begin(), in.files.end(), [](const TransferFile& f) {
+                            return nsp::isPackageName(f.dto.fileName);
+                        });
         incoming_ = std::move(in);
-        decision_ = autoAccept ? 1 : 0;
+        decision_ = autoAccept && !packages ? 1 : 0;
         installChoice_ = false;
         revision = incoming_.revision;
     }
