@@ -96,6 +96,10 @@ public:
                 info.title = "Sample Game";
                 info.installedVersion = name.find("older") != std::string::npos ? "1.2.0" : "1.0.0";
                 util::readFile("assets/icon.jpg", info.icon);
+            } else if (name.find("Lumen Drift") != std::string::npos) {
+                info.title = "Lumen Drift";
+                info.installedVersion = "1.0.0";
+                util::readFile("tests/host/demo-icon.jpg", info.icon);
             }
             return info;
         }
@@ -556,6 +560,44 @@ int main(int argc, char** argv) {
         savePng(outDir + "/19-browser-request.png");
         press(app, ui::BtnLeft);
         press(app, ui::BtnA);
+        t.join();
+        frame(app);
+    }
+
+    // Two packages of a made-up game, for screenshots that show no real titles.
+    {
+        json::Value payload = json::Value::object();
+        payload.set("info", senderInfo());
+        json::Value files = json::Value::object();
+        const char* names[] = {"Lumen Drift update [0100ABCD12340800][v196608].nsp", "Mystery [0100FFFFFFFF0000][v0].nsp"};
+        uint64_t sizes[] = {389021696ull, 1000448ull};
+        for (int i = 0; i < 2; i++) {
+            json::Value f = json::Value::object();
+            f.set("id", util::format("p%d", i));
+            f.set("fileName", names[i]);
+            f.set("size", (unsigned long long)sizes[i]);
+            f.set("fileType", "application/octet-stream");
+            files.set(util::format("p%d", i), f);
+        }
+        payload.set("files", files);
+        std::thread t([&] {
+            http::ClientRequest req;
+            req.host = "127.0.0.1";
+            req.port = 53340;
+            req.target = ls::kApiPrepareUpload;
+            req.body = payload.dump();
+            req.contentType = "application/json";
+            req.responseTimeoutMs = -1;
+            http::send(req);
+        });
+        for (int i = 0; i < 100 && core.incoming().state != ls::IncomingState::Pending; i++) plat::sleepMs(20);
+        // Lets earlier toasts fade and the online lookup of the unknown package finish.
+        for (int i = 0; i < 50; i++) {
+            plat::sleepMs(100);
+            frame(app);
+        }
+        savePng(outDir + "/20-demo-packages.png");
+        press(app, ui::BtnB);
         t.join();
         frame(app);
     }
