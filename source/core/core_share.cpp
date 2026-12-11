@@ -58,8 +58,49 @@ function uid(){return Math.random().toString(36).slice(2)+Date.now().toString(36
 function put(url,file,bar){return new Promise((ok,no)=>{const x=new XMLHttpRequest();x.open('POST',url);
   x.upload.onprogress=e=>{bar.value=e.loaded/Math.max(1,e.total)};x.onload=()=>x.status<300?ok():no(new Error('Error '+x.status));
   x.onerror=()=>no(new Error('Connection lost'));x.send(file)})}
+// A package starts with a list of the files inside it. Packages with a ticket are named after their title id in it;
+// packages without one can be read by the Switch right away, so their small parts go first to show their name and icon.
+async function readPackage(f){
+  const u32=(v,o)=>v.getUint32(o,true);
+  let v=new DataView(await f.slice(0,16).arrayBuffer());
+  if(v.byteLength<16||u32(v,0)!==0x30534650)return null;
+  const n=u32(v,4),strs=u32(v,8);
+  if(!n||n>1000||strs>65536)return null;
+  const head=16+n*24+strs;
+  v=new DataView(await f.slice(0,head).arrayBuffer());
+  if(v.byteLength<head)return null;
+  const bytes=new Uint8Array(v.buffer),parts=[];let titleId='',ticket=false;
+  for(let i=0;i<n;i++){
+    const e=16+i*24,at=head+u32(v,e)+u32(v,e+4)*4294967296,size=u32(v,e+8)+u32(v,e+12)*4294967296;
+    let a=16+n*24+u32(v,e+16),b=a;while(b<head&&bytes[b])b++;
+    const name=new TextDecoder().decode(bytes.subarray(a,b)).toLowerCase(),m=/^([0-9a-f]{16})[0-9a-f]{16}\.tik$/.exec(name);
+    if(m){ticket=true;if(!/^0+$/.test(m[1]))titleId=m[1]}
+    else if(name.endsWith('.nca')&&!name.endsWith('.cnmt.nca')&&size<=4194304&&at+size<=f.size)parts.push({at,size});
+  }
+  parts.sort((x,y)=>x.size-y.size);
+  return {titleId,parts:ticket?[]:parts.slice(0,4)};
+}
+async function peek(list,pin){
+  const start=Date.now();
+  for(const f of list){
+    if(!/\.nsp$/i.test(f.name))continue;
+    let pk=null;try{pk=await readPackage(f)}catch(e){}
+    if(!pk||(!pk.titleId&&!pk.parts.length))continue;
+    const url='/api/localsend-nx/v1/peek?name='+encodeURIComponent(f.name)+'&size='+f.size+(pk.titleId?'&titleId='+pk.titleId:'')+(pin?'&pin='+encodeURIComponent(pin):'');
+    try{
+      if(!pk.parts.length){if((await fetch(url,{method:'POST'})).status===401)return;continue}
+      for(const p of pk.parts){
+        if(Date.now()-start>15000)return;
+        const r=await fetch(url,{method:'POST',body:f.slice(p.at,p.at+p.size)});
+        if(r.status===401||r.status===404)return;
+        if(r.ok&&(await r.json()).found)break;
+      }
+    }catch(e){return}
+  }
+}
 async function upload(list,pin){
   const out=$('up');out.innerHTML='<p class="dim">Waiting for '+S.alias.replace(/</g,'&lt;')+' to accept...</p>';
+  await peek(list,pin);
   const files={},byId={};
   for(const f of list){const id=uid();byId[id]=f;files[id]={id,fileName:f.name,size:f.size,fileType:f.type||'application/octet-stream'}}
   const info={alias:'Web browser',version:'2.1',deviceModel:navigator.platform||'Browser',deviceType:'web',fingerprint:uid(),port:0,protocol:location.protocol==='https:'?'https':'http',download:false};
@@ -253,6 +294,73 @@ void Core::handleDownload(net::Stream& s, const http::Request& req, const std::s
     }
     fclose(in);
     log("Shared %s with %s", name.c_str(), ip.c_str());
+}
+
+// A control NCA is a few hundred KB; this leaves room for icons in many languages.
+static constexpr size_t kMaxPeekBody = 4 * 1024 * 1024;
+static constexpr size_t kMaxPeeks = 16;
+
+void Core::handlePeek(net::Stream& s, http::BodyReader& body, const http::Request& req, const std::string& ip, bool& keepAlive) {
+    std::string nca;
+    if (!body.readAll(nca, kMaxPeekBody)) {
+        keepAlive = false;
+        http::writeJsonError(s, 413, "Too large", keepAlive);
+        return;
+    }
+    Settings st = settings();
+    if (st.requirePin && !st.pin.empty() && req.param("pin") != st.pin) {
+        http::writeJsonError(s, 401, "PIN required", keepAlive);
+        return;
+    }
+    std::string name = req.param("name");
+    uint64_t size = strtoull(req.param("size").c_str(), nullptr, 10);
+    uint64_t hint = strtoull(req.param("titleId").c_str(), nullptr, 16);
+    if (!nsp::isPackageName(name)) {
+        http::writeJsonError(s, 400, "Not a package", keepAlive);
+        return;
+    }
+    nsp::Installer* installer;
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        installer = installer_;
+    }
+    nsp::PackageInfo info;
+    bool found = false;
+    if (installer && !nca.empty()) {
+        std::lock_guard<std::mutex> lock(peekMutex_);
+        found = installer->peek(nca, hint, info) && (!info.title.empty() || !info.icon.empty());
+    }
+    if (!found) info = nsp::PackageInfo();
+    if (!info.titleId) info.titleId = hint;
+    if (found) log("Read the details of %s before it was sent: %s", name.c_str(), info.title.c_str());
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        auto it = std::find_if(peeks_.begin(), peeks_.end(),
+                               [&](const Peek& p) { return p.ip == ip && p.name == name && p.size == size; });
+        if (it == peeks_.end()) {
+            peeks_.push_back({ip, name, size, std::move(info)});
+            if (peeks_.size() > kMaxPeeks) peeks_.pop_front();
+        } else if (found) {
+            if (!info.titleId) info.titleId = it->info.titleId;
+            it->info = std::move(info);
+        } else if (!it->info.titleId) {
+            it->info.titleId = info.titleId;
+        }
+    }
+    json::Value reply = json::Value::object();
+    reply.set("found", found);
+    http::writeResponse(s, 200, reply.dump(), "application/json", keepAlive);
+}
+
+bool Core::packagePeek(const std::string& ip, const std::string& name, uint64_t size, nsp::PackageInfo& out) const {
+    std::lock_guard<std::mutex> lock(mutex_);
+    for (const auto& p : peeks_) {
+        if (p.ip == ip && p.name == name && p.size == size) {
+            out = p.info;
+            return true;
+        }
+    }
+    return false;
 }
 
 } // namespace ls

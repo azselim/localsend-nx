@@ -135,6 +135,7 @@ struct PackageInfo {
     std::string title, displayVersion; // from the package's control data, or the installed game's
     std::string icon;                  // JPEG
     std::string installedVersion;      // display version of the game as installed, if it is
+    uint64_t titleId = 0;              // when known from the content rather than the name
 };
 
 // Title id and version from a package name like "Game [0100ABCD12340000][v65536].nsp". Either may be missing.
@@ -173,6 +174,9 @@ public:
     // Whether a streamed package that is older than the installed version replaces it.
     virtual void answer(bool replace) {}
     virtual bool freeSpace(Storage storage, uint64_t& bytes) { return false; }
+    // Reads the title and icon from one content file (an NCA) of a package that hasn't been sent yet, if it is
+    // the package's control data and the console can decrypt it without the package's ticket.
+    virtual bool peek(const std::string& nca, uint64_t idHint, PackageInfo& out) { return false; }
     // What can be told about a package from its name alone, with the installed game's title and icon.
     virtual PackageInfo describe(const std::string& name) {
         PackageInfo info;

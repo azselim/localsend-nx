@@ -175,6 +175,8 @@ void Core::handleRequest(net::Stream& s, http::BodyReader& body, const http::Req
         handlePrepareUpload(s, body, req, ip, keepAlive);
     } else if (path == kApiUpload && req.method == "POST") {
         handleUpload(s, body, req, ip, keepAlive);
+    } else if (path == kApiPeek && req.method == "POST") {
+        handlePeek(s, body, req, ip, keepAlive);
     } else if ((path == "/" || path == "/index.html") && req.method == "GET") {
         body.drain();
         handleWebPage(s, keepAlive);

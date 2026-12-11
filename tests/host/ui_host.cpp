@@ -99,6 +99,15 @@ public:
             }
             return info;
         }
+        // Stands in for the system decrypting control data: "CONTROL:<title>" reads as that title.
+        bool peek(const std::string& nca, uint64_t idHint, nsp::PackageInfo& out) override {
+            if (!util::startsWith(nca, "CONTROL:")) return false;
+            out.title = nca.substr(8);
+            out.displayVersion = "1.4.0";
+            out.titleId = 0x0500000000ABC000ull;
+            util::readFile("assets/icon.jpg", out.icon);
+            return true;
+        }
         bool freeSpace(nsp::Storage storage, uint64_t& bytes) override {
             bytes = storage == nsp::Storage::SdCard ? 51900000000ull : 13000000000ull;
             return true;
@@ -556,6 +565,57 @@ int main(int argc, char** argv) {
         savePng(outDir + "/19-browser-request.png");
         press(app, ui::BtnLeft);
         press(app, ui::BtnA);
+        t.join();
+        frame(app);
+    }
+
+    // The browser page previews two badly named packages: one's control data reads, the other only has a ticket.
+    {
+        auto peekReq = [](const std::string& query, const std::string& body) {
+            http::ClientRequest req;
+            req.host = "127.0.0.1";
+            req.port = 53340;
+            req.target = std::string(ls::kApiPeek) + query;
+            req.body = body;
+            req.contentType = "application/octet-stream";
+            return http::send(req);
+        };
+        http::ClientResponse miss = peekReq("?name=forwarder.nsp&size=3355443", "not control data");
+        http::ClientResponse hit = peekReq("?name=forwarder.nsp&size=3355443", "CONTROL:Pocket Synth");
+        peekReq("?name=game.nsp&size=1992294&titleId=0100ABCD00000000", "");
+        printf("peek found control data: %s\n",
+               miss.body.find("false") != std::string::npos && hit.body.find("true") != std::string::npos ? "ok" : "FAILED");
+        json::Value payload = json::Value::object();
+        payload.set("info", senderInfo());
+        json::Value files = json::Value::object();
+        const char* names[] = {"forwarder.nsp", "game.nsp"};
+        uint64_t sizes[] = {3355443ull, 1992294ull};
+        for (int i = 0; i < 2; i++) {
+            json::Value f = json::Value::object();
+            f.set("id", util::format("k%d", i));
+            f.set("fileName", names[i]);
+            f.set("size", (unsigned long long)sizes[i]);
+            f.set("fileType", "application/octet-stream");
+            files.set(util::format("k%d", i), f);
+        }
+        payload.set("files", files);
+        std::thread t([&] {
+            http::ClientRequest req;
+            req.host = "127.0.0.1";
+            req.port = 53340;
+            req.target = ls::kApiPrepareUpload;
+            req.body = payload.dump();
+            req.contentType = "application/json";
+            req.responseTimeoutMs = -1;
+            http::send(req);
+        });
+        for (int i = 0; i < 100 && core.incoming().state != ls::IncomingState::Pending; i++) plat::sleepMs(20);
+        for (int i = 0; i < 30; i++) {
+            plat::sleepMs(100);
+            frame(app);
+        }
+        savePng(outDir + "/21-peeked-packages.png");
+        press(app, ui::BtnB);
         t.join();
         frame(app);
     }

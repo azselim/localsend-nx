@@ -238,6 +238,7 @@ public:
 
     std::unique_ptr<nsp::PackageStream> stream(const std::string& name, uint64_t size, nsp::Storage storage) override;
     nsp::PackageInfo describe(const std::string& name) override;
+    bool peek(const std::string& nca, uint64_t idHint, nsp::PackageInfo& out) override;
 
     bool freeSpace(nsp::Storage storage, uint64_t& bytes) override {
         if (!hosversionAtLeast(2, 0, 0) || R_FAILED(ncmInitialize())) return false;
@@ -1123,6 +1124,49 @@ nsp::PackageInfo SwitchInstaller::describe(const std::string& name) {
     }
     nsExit();
     return info;
+}
+
+bool SwitchInstaller::peek(const std::string& nca, uint64_t idHint, nsp::PackageInfo& out) {
+    if (nca.empty() || !hosversionAtLeast(2, 0, 0) || R_FAILED(ncmInitialize())) return false;
+    NcmContentStorage cs;
+    if (R_FAILED(ncmOpenContentStorage(&cs, NcmStorageId_SdCard))) {
+        ncmExit();
+        return false;
+    }
+    // The content goes into a placeholder only long enough for the system to read it.
+    NcmPlaceHolderId ph;
+    NcmContentId cid;
+    randomGet(&cid, sizeof(cid));
+    bool found = false;
+    Result rc = ncmContentStorageGeneratePlaceHolderId(&cs, &ph);
+    if (R_SUCCEEDED(rc)) rc = ncmContentStorageCreatePlaceHolder(&cs, &cid, &ph, s64(nca.size()));
+    if (R_SUCCEEDED(rc)) {
+        for (size_t at = 0; at < nca.size() && R_SUCCEEDED(rc); at += 1024 * 1024) {
+            rc = ncmContentStorageWritePlaceHolder(&cs, &ph, at, nca.data() + at, std::min<size_t>(1024 * 1024, nca.size() - at));
+        }
+        if (R_SUCCEEDED(rc) && hosversionAtLeast(3, 0, 0)) ncmContentStorageFlushPlaceHolder(&cs);
+        char path[FS_MAX_PATH] = {};
+        if (R_SUCCEEDED(rc)) rc = ncmContentStorageGetPlaceHolderPath(&cs, path, sizeof(path), &ph);
+        if (R_SUCCEEDED(rc)) {
+            u64 programId = 0;
+            if (hosversionAtLeast(17, 0, 0) && R_FAILED(fsGetProgramId(&programId, path, FsContentAttributes_All))) programId = 0;
+            u64 ids[] = {programId, idHint, idHint & ~u64(0xFFF), 0};
+            for (size_t i = 0; i < 4 && !found; i++) {
+                // Unknown and repeated ids are skipped; the last try, without an id, works on older firmware.
+                if (i < 3 && (ids[i] == 0 || std::find(ids, ids + i, ids[i]) != ids + i)) continue;
+                FsFileSystem fs;
+                if (R_FAILED(fsOpenFileSystemWithId(&fs, ids[i], FsFileSystemType_ContentControl, path, FsContentAttributes_All))) continue;
+                readControl(fs, out);
+                fsFsClose(&fs);
+                found = !out.title.empty() || !out.icon.empty();
+            }
+            if (found && programId) out.titleId = programId;
+        }
+        ncmContentStorageDeletePlaceHolder(&cs, &ph);
+    }
+    ncmContentStorageClose(&cs);
+    ncmExit();
+    return found;
 }
 
 } // namespace

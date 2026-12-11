@@ -137,16 +137,33 @@ void App::refreshSnapshots() {
         if (installer && requestPackages() > 0) {
             for (const auto& f : incoming_.files) {
                 if (previews_.size() >= 8 || !nsp::isPackageName(f.dto.fileName)) continue;
-                nsp::PackageInfo info = installer->describe(f.dto.fileName);
-                // The console only knows titles that are installed, and then tells their installed version.
-                bool console = !info.installedVersion.empty();
-                updatePreview(info, console ? PackagePreview::Source::Console : PackagePreview::Source::FileName);
-                PackagePreview& p = previews_.back();
                 uint64_t id = 0;
                 bool hasVersion = false;
                 uint32_t version = 0;
                 nsp::parseFileName(f.dto.fileName, id, hasVersion, version);
-                if (id && !console && settings_.lookupTitles && titles_) {
+                // The browser page may have found the title id inside the package, or read its title and icon.
+                nsp::PackageInfo sent;
+                bool told = core_.packagePeek(incoming_.senderIp, f.dto.fileName, f.dto.size, sent);
+                bool sentDetails = told && (!sent.title.empty() || !sent.icon.empty());
+                nsp::PackageInfo info;
+                if (!id && told && sent.titleId) {
+                    id = sent.titleId;
+                    info = installer->describe(util::format("[%016llX].nsp", (unsigned long long)id));
+                    if (info.installedVersion.empty()) info.title.clear();
+                    info.path = f.dto.fileName;
+                } else {
+                    info = installer->describe(f.dto.fileName);
+                }
+                // The console only knows titles that are installed, and then tells their installed version.
+                bool console = !info.installedVersion.empty();
+                updatePreview(info, console ? PackagePreview::Source::Console : PackagePreview::Source::FileName);
+                if (sentDetails) {
+                    sent.path = f.dto.fileName;
+                    if (sent.types.empty() && id) sent.types.push_back(nsp::guessType(id));
+                    updatePreview(sent, PackagePreview::Source::Package);
+                }
+                PackagePreview& p = previews_.back();
+                if (id && !console && !sentDetails && settings_.lookupTitles && titles_) {
                     p.applicationId = nsp::applicationId(nsp::guessType(id), id);
                     p.lookingUp = true;
                 }
@@ -831,7 +848,7 @@ std::string App::packageKind(const nsp::PackageInfo& info) const {
         if (!out.empty()) out += " + ";
         out += kind;
     }
-    if (out.empty()) return out;
+    if (out.empty()) return info.displayVersion;
     if (!info.displayVersion.empty()) return out + "  \xC2\xB7  " + info.displayVersion;
     if (info.version == 0) return out;
     return out + util::format("  \xC2\xB7  v%u", info.version);
@@ -913,7 +930,7 @@ void App::updatePreview(nsp::PackageInfo info, PackagePreview::Source source) {
     }
     if (source < p->source && !info.title.empty()) info.title = p->info.title;
     if (source >= p->source) p->source = source;
-    if (source == PackagePreview::Source::Console) p->lookingUp = false;
+    if (source >= PackagePreview::Source::Console) p->lookingUp = false;
     // Details read from the content replace the guesses from the name, but don't erase what only the guess knew.
     if (info.title.empty()) info.title = p->info.title;
     if (info.installedVersion.empty()) info.installedVersion = p->info.installedVersion;

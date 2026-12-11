@@ -194,6 +194,9 @@ public:
     // Address to open in a browser, for both sharing and receiving from a browser.
     std::string webAddress() const;
 
+    // What the browser page found out about a package before sending it.
+    bool packagePeek(const std::string& ip, const std::string& name, uint64_t size, nsp::PackageInfo& out) const;
+
     std::vector<std::string> logLines() const;
     void log(const char* fmt, ...) __attribute__((format(printf, 2, 3)));
 
@@ -231,6 +234,7 @@ private:
     void handleUpload(net::Stream& s, http::BodyReader& body, const http::Request& req, const std::string& ip, bool& keepAlive);
     void handleCancel(const http::Request& req);
     void handleWebPage(net::Stream& s, bool& keepAlive);
+    void handlePeek(net::Stream& s, http::BodyReader& body, const http::Request& req, const std::string& ip, bool& keepAlive);
     void handlePrepareDownload(net::Stream& s, http::BodyReader& body, const http::Request& req, const std::string& ip, bool& keepAlive);
     void handleDownload(net::Stream& s, const http::Request& req, const std::string& ip, bool& keepAlive);
     static std::vector<TransferFile> buildTransferFiles(const std::vector<SendItem>& items);
@@ -281,6 +285,14 @@ private:
     bool installChoice_ = false;
     nsp::Storage storageChoice_ = nsp::Storage::SdCard;
     nsp::Installer* installer_ = nullptr;
+    struct Peek {
+        std::string ip, name;
+        uint64_t size = 0;
+        nsp::PackageInfo info;
+    };
+    std::deque<Peek> peeks_;
+    // Content is decrypted one piece at a time.
+    std::mutex peekMutex_;
     Share share_;
     std::deque<ReceivedMessage> messages_;
     std::deque<std::string> notices_;

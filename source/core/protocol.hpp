@@ -19,6 +19,8 @@ constexpr const char* kApiUpload = "/api/localsend/v2/upload";
 constexpr const char* kApiCancel = "/api/localsend/v2/cancel";
 constexpr const char* kApiPrepareDownload = "/api/localsend/v2/prepare-download";
 constexpr const char* kApiDownload = "/api/localsend/v2/download";
+// Not part of LocalSend: the browser page sends parts of a package here so its details show before it is sent.
+constexpr const char* kApiPeek = "/api/localsend-nx/v1/peek";
 
 enum class DeviceType { Mobile, Desktop, Web, Headless, Server };
 

@@ -262,7 +262,7 @@ private:
         nsp::PackageInfo info;  // without the icon, which is decoded into the images
         Image icon, smallIcon;
         // Where the title came from; better sources replace worse ones.
-        enum class Source { FileName, Online, Console } source = Source::FileName;
+        enum class Source { FileName, Online, Console, Package } source = Source::FileName;
         uint64_t applicationId = 0;
         bool lookingUp = false;   // waiting for api.nlib.cc
     };
