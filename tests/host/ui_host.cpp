@@ -96,10 +96,6 @@ public:
                 info.title = "Sample Game";
                 info.installedVersion = name.find("older") != std::string::npos ? "1.2.0" : "1.0.0";
                 util::readFile("assets/icon.jpg", info.icon);
-            } else if (name.find("Lumen Drift") != std::string::npos) {
-                info.title = "Lumen Drift";
-                info.installedVersion = "1.0.0";
-                util::readFile("tests/host/demo-icon.jpg", info.icon);
             }
             return info;
         }
@@ -564,13 +560,13 @@ int main(int argc, char** argv) {
         frame(app);
     }
 
-    // Two packages of a made-up game, for screenshots that show no real titles.
+    // Two made-up homebrew forwarders, for screenshots that show no real titles.
     {
         json::Value payload = json::Value::object();
         payload.set("info", senderInfo());
         json::Value files = json::Value::object();
-        const char* names[] = {"Lumen Drift update [0100ABCD12340800][v196608].nsp", "Mystery [0100FFFFFFFF0000][v0].nsp"};
-        uint64_t sizes[] = {389021696ull, 1000448ull};
+        const char* names[] = {"PocketSynth-forwarder.nsp", "tilenotes_forwarder.nsp"};
+        uint64_t sizes[] = {3355443ull, 1992294ull};
         for (int i = 0; i < 2; i++) {
             json::Value f = json::Value::object();
             f.set("id", util::format("p%d", i));
