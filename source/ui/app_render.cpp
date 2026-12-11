@@ -519,13 +519,13 @@ void App::renderPackageRequest(Canvas& c) {
         if (!incoming_.sender.deviceModel.empty()) sub += "  \xC2\xB7  " + incoming_.sender.deviceModel;
         font_.drawCentered(c, cx, y + 140, sub, 18, theme::textDim);
         std::string what = packages.size() == 1
-                               ? util::format(tr("wants to send you a game package (%s)"), util::formatSize(bytes).c_str())
-                               : util::format(tr("wants to send you %zu game packages (%s)"), packages.size(), util::formatSize(bytes).c_str());
+                               ? util::format(tr("wants to send you an app package (%s)"), util::formatSize(bytes).c_str())
+                               : util::format(tr("wants to send you %zu app packages (%s)"), packages.size(), util::formatSize(bytes).c_str());
         font_.drawCentered(c, cx, y + 174, what, 21, theme::text, false, w - 60);
     } else {
         c.fillCircle(float(cx), float(y + 60), 34, theme::primaryContainer);
         drawIcon(c, Icon::Install, float(cx), float(y + 60), 38, theme::onPrimaryContainer);
-        font_.drawCentered(c, cx, y + 102, packages.size() == 1 ? tr("Install the game package?") : tr("Install the game packages?"), 28,
+        font_.drawCentered(c, cx, y + 102, packages.size() == 1 ? tr("Install the app package?") : tr("Install the app packages?"), 28,
                            theme::text, true, w - 60);
         std::string sub = packages.size() < incoming_.files.size() ? tr("The other files are saved as usual.")
                                                                    : util::format(tr("From %s"), incoming_.sender.alias.c_str());
