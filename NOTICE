@@ -18,6 +18,15 @@ This project includes or downloads the following third-party material:
   https://github.com/Mbed-TLS/mbedtls
   Licensed under the Apache License 2.0
 
+- Zstandard (downloaded by scripts/fetch-zstd.sh; its decompressor is compiled into the app)
+  Copyright (c) Meta Platforms, Inc. and affiliates.
+  https://github.com/facebook/zstd
+  Licensed under the BSD License, see third_party/licenses/zstd-LICENSE.txt
+
+- The NSZ/NCZ format, from nsz by nicoboss and contributors
+  https://github.com/nicoboss/nsz
+  Licensed under the MIT License. source/core/ncz.cpp reads the format nsz writes; no nsz code is included.
+
 - Mozilla CA certificate bundle (romfs/cacert.pem, from https://curl.se/docs/caextract.html)
   Used to check the certificates of GitHub when looking for updates.
   Licensed under the Mozilla Public License 2.0, https://mozilla.org/MPL/2.0/

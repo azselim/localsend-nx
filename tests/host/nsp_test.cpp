@@ -2,11 +2,14 @@
 //
 //   make -f Makefile.host test
 
+#include <mbedtls/aes.h>
+
 #include <cstdio>
 #include <cstring>
 #include <string>
 #include <vector>
 
+#include "ncz.hpp"
 #include "nsp.hpp"
 #include "util.hpp"
 
@@ -77,6 +80,98 @@ std::string patchMeta() {
         put(m, at + 0x37, 0, 1);
     }
     return m;
+}
+
+// A Zstandard frame made of stored and repeated-byte blocks, which needs no compressor.
+std::string zstdFrame(const std::string& data) {
+    std::string out("\x28\xB5\x2F\xFD\xE0", 5);  // magic; single segment with an 8-byte content size
+    put(out, out.size(), data.size(), 8);
+    for (size_t at = 0; at < data.size();) {
+        size_t n = std::min<size_t>(0x8000, data.size() - at);
+        bool last = at + n == data.size();
+        bool same = data.find_first_not_of(data[at], at) >= at + n;
+        put(out, out.size(), uint32_t(last) | (same ? 2u : 0u) | uint32_t(n << 3), 3);
+        out += same ? data.substr(at, 1) : data.substr(at, n);
+        at += n;
+    }
+    return out;
+}
+
+struct NczSection {
+    uint64_t offset, size, crypto;
+};
+
+// An NCA whose sections are encrypted with AES-CTR, and the same NCA as an .ncz in either layout.
+void makeNcz(const std::vector<NczSection>& sections, uint8_t blockExponent, std::string& nca, std::string& ncz) {
+    uint64_t end = sections.back().offset + sections.back().size;
+    std::string plain(size_t(end), '\0');
+    uint32_t seed = 1;
+    for (size_t at = 0; at < plain.size(); at += 0x1000) {
+        bool noise = (at / 0x1000) % 3 == 1 || at + 0x1000 >= plain.size();
+        for (size_t i = at; i < std::min(plain.size(), at + 0x1000); i++) {
+            seed = seed * 1103515245u + 12345u;
+            plain[i] = noise ? char(seed >> 16) : char(at / 0x1000);
+        }
+    }
+    nca = plain;
+    ncz = plain.substr(0, 0x4000) + "NCZSECTN";
+    put(ncz, ncz.size(), sections.size(), 8);
+    for (size_t i = 0; i < sections.size(); i++) {
+        const NczSection& s = sections[i];
+        unsigned char key[16], counter[16] = {}, stream[16];
+        for (int b = 0; b < 16; b++) key[b] = uint8_t(i * 16 + b);
+        for (int b = 0; b < 8; b++) counter[b] = uint8_t(0x80 + i * 8 + b);
+        put(ncz, ncz.size(), s.offset, 8);
+        put(ncz, ncz.size(), s.size, 8);
+        put(ncz, ncz.size(), s.crypto, 8);
+        put(ncz, ncz.size(), 0, 8);
+        ncz.append(reinterpret_cast<char*>(key), 16);
+        ncz.append(reinterpret_cast<char*>(counter), 16);
+        uint64_t from = std::max<uint64_t>(s.offset, 0x4000);
+        if (s.crypto != 3 || from >= s.offset + s.size) continue;
+        for (int b = 0; b < 8; b++) counter[15 - b] = uint8_t((from >> 4) >> (8 * b));
+        mbedtls_aes_context aes;
+        mbedtls_aes_init(&aes);
+        mbedtls_aes_setkey_enc(&aes, key, 128);
+        size_t off = 0;
+        auto* p = reinterpret_cast<unsigned char*>(&nca[size_t(from)]);
+        mbedtls_aes_crypt_ctr(&aes, size_t(s.offset + s.size - from), &off, counter, stream, p, p);
+        mbedtls_aes_free(&aes);
+    }
+    std::string body = plain.substr(0x4000);
+    if (!blockExponent) {
+        ncz += zstdFrame(body);
+        return;
+    }
+    size_t blockSize = size_t(1) << blockExponent, count = (body.size() + blockSize - 1) / blockSize;
+    std::vector<std::string> blocks;
+    for (size_t b = 0; b < count; b++) {
+        std::string raw = body.substr(b * blockSize, blockSize);
+        std::string packed = zstdFrame(raw);
+        blocks.push_back(packed.size() < raw.size() ? packed : raw);
+    }
+    ncz += std::string("NCZBLOCK\x02\x01\x00", 11) + char(blockExponent);
+    put(ncz, ncz.size(), count, 4);
+    put(ncz, ncz.size(), body.size(), 8);
+    for (const auto& b : blocks) put(ncz, ncz.size(), b.size(), 4);
+    for (const auto& b : blocks) ncz += b;
+}
+
+bool decodeNcz(const std::string& ncz, size_t piece, std::string& out, std::string& error) {
+    out.clear();
+    bool ordered = true;
+    nsp::NczDecoder decoder({[&](uint64_t size) { return out.empty(); },
+                             [&](uint64_t at, const char* data, size_t size) {
+                                 ordered = ordered && at == out.size();
+                                 out.append(data, size);
+                                 return true;
+                             }});
+    for (size_t at = 0; at < ncz.size(); at += piece) {
+        if (!decoder.write(ncz.data() + at, std::min(piece, ncz.size() - at))) break;
+    }
+    bool ok = decoder.finish() && ordered;
+    error = decoder.error();
+    return ok;
 }
 
 } // namespace
@@ -165,7 +260,7 @@ int main() {
               "content type from a title id");
         nsp::parseFileName("plain name [JP].nsp", id, hasVersion, version);
         check(id == 0 && !hasVersion, "names without ids");
-        check(nsp::isPackageName("a.NSP") && !nsp::isPackageName("a.nsz") && !nsp::isPackageName("nsp"), "recognizes package names");
+        check(nsp::isPackageName("a.NSP") && nsp::isPackageName("a.nsz") && !nsp::isPackageName("a.xci") && !nsp::isPackageName("nsp"), "recognizes package names");
 
         nsp::parseFileName("SMO_0100000000010000_v0.nsp", id, hasVersion, version);
         check(id == 0x0100000000010000ull && hasVersion && version == 0, "ids and versions outside brackets");
@@ -228,6 +323,35 @@ int main() {
     std::string kept = nsp::installRecord(meta, self, 0x4321, false);
     check(uint8_t(kept[8 + 11]) == 0x10, "required system version is kept when asked");
     check(nsp::hexId(self) == "c0c1c2c3c4c5c6c7c8c9cacbcccdcecf", "content id text");
+
+
+    {
+        // The first section starting inside the NCA header, as in small NCAs, and plain data before the first one.
+        const std::vector<std::vector<NczSection>> layouts = {
+            {{0xC00, 0x9400, 3}, {0xA000, 0x3000, 1}, {0xD000, 0x2A230, 3}},
+            {{0x6000, 0x21000, 3}},
+        };
+        bool all = true;
+        for (const auto& layout : layouts) {
+            for (uint8_t exponent : {uint8_t(0), uint8_t(14)}) {
+                std::string nca, ncz, out;
+                makeNcz(layout, exponent, nca, ncz);
+                for (size_t piece : {size_t(1) << 20, size_t(7), size_t(4093)}) {
+                    if (!decodeNcz(ncz, piece, out, error) || out != nca) {
+                        all = false;
+                        printf("      layout at 0x%llx, exponent %u, pieces of %zu: %s\n", (unsigned long long)layout[0].offset,
+                               exponent, piece, error.c_str());
+                    }
+                }
+            }
+        }
+        check(all, "decompresses NCZ in both layouts, whatever the piece size");
+        std::string nca, ncz, out;
+        makeNcz(layouts[0], 14, nca, ncz);
+        check(!decodeNcz(ncz.substr(0, ncz.size() - 50), 4096, out, error) && !error.empty(), "a cut off NCZ fails");
+        ncz[0x4000] = 'X';
+        check(!decodeNcz(ncz, 4096, out, error), "rejects data that isn't NCZ");
+    }
 
     printf("%s\n", g_failures ? "FAILED" : "all passed");
     return g_failures ? 1 : 0;

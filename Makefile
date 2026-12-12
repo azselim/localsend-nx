@@ -23,17 +23,18 @@ APP_ICON    := assets/icon.jpg
 TARGET  := localsend-nx
 OUT     := build
 MBEDTLS := $(OUT)/mbedtls/libmbedtls_lsnx.a
+ZSTD    := $(OUT)/zstd/libzstd_lsnx.a
 
 ARCH     := -march=armv8-a+crc+crypto -mtune=cortex-a57 -mtp=soft -fPIE
 DEFINES  := -D__SWITCH__ -DAPP_VERSION_STRING='"$(APP_VERSION)"' \
 	-DMBEDTLS_USER_CONFIG_FILE='"lsnx_mbedtls_config.h"'
-INCLUDES := -Isource/core -Isource/ui -Ithird_party/mbedtls/include -Ithird_party/config \
+INCLUDES := -Isource/core -Isource/ui -Ithird_party/mbedtls/include -Ithird_party/config -Ithird_party/zstd \
 	-isystem $(LIBNX)/include -isystem $(PORTLIBS)/include -isystem $(PORTLIBS)/include/freetype2
 
 CXXFLAGS := -g -O2 -ffunction-sections -fdata-sections $(ARCH) $(DEFINES) $(INCLUDES) \
 	-std=gnu++20 -Wall -Wextra -Wno-unused-parameter
 LDFLAGS  := -specs=$(LIBNX)/switch.specs -g $(ARCH) -Wl,--gc-sections -Wl,-Map,$(OUT)/$(TARGET).map
-LIBS     := -L$(PORTLIBS)/lib -L$(LIBNX)/lib $(MBEDTLS) -lfreetype -lpng -lturbojpeg -lbz2 -lz -lnx
+LIBS     := -L$(PORTLIBS)/lib -L$(LIBNX)/lib $(MBEDTLS) $(ZSTD) -lfreetype -lpng -lturbojpeg -lbz2 -lz -lnx
 
 SRC := $(wildcard source/core/*.cpp) $(wildcard source/ui/*.cpp) $(wildcard source/switch/*.cpp)
 OBJ := $(patsubst %.cpp,$(OUT)/obj/%.o,$(SRC))
@@ -47,12 +48,17 @@ $(MBEDTLS):
 	@$(MAKE) --no-print-directory -f third_party/mbedtls.mk OUT=$(OUT)/mbedtls CC="$(CC)" AR="$(AR)" \
 		EXTRA_CFLAGS="$(ARCH) -D__SWITCH__ -ffunction-sections -fdata-sections -I$(LIBNX)/include"
 
-$(OUT)/obj/%.o: %.cpp $(MBEDTLS)
+$(ZSTD):
+	@sh scripts/fetch-zstd.sh
+	@$(MAKE) --no-print-directory -f third_party/zstd.mk OUT=$(OUT)/zstd CC="$(CC)" AR="$(AR)" \
+		EXTRA_CFLAGS="$(ARCH) -D__SWITCH__ -ffunction-sections -fdata-sections"
+
+$(OUT)/obj/%.o: %.cpp $(MBEDTLS) $(ZSTD)
 	@mkdir -p $(dir $@)
 	@echo $<
 	@$(CXX) $(CXXFLAGS) -MMD -MP -c $< -o $@
 
-$(OUT)/$(TARGET).elf: $(OBJ) $(MBEDTLS)
+$(OUT)/$(TARGET).elf: $(OBJ) $(MBEDTLS) $(ZSTD)
 	@echo linking $(notdir $@)
 	@$(CXX) $(LDFLAGS) $(OBJ) $(LIBS) -o $@
 

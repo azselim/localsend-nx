@@ -321,7 +321,8 @@ uint8_t guessType(uint64_t titleId) {
 }
 
 bool isPackageName(const std::string& name) {
-    return util::iequals(util::extension(name), "nsp");
+    std::string ext = util::extension(name);
+    return util::iequals(ext, "nsp") || util::iequals(ext, "nsz");
 }
 
 std::string hexId(const uint8_t id[16]) {

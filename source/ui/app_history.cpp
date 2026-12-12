@@ -20,7 +20,7 @@ static std::string formatWhen(int64_t t) {
 }
 
 bool App::isPackage(const ls::HistoryEntry& e) const {
-    return !e.message && services_.packageInstaller() && util::toLower(util::extension(e.path)) == "nsp";
+    return !e.message && services_.packageInstaller() && nsp::isPackageName(e.path);
 }
 
 void App::openHistory() {

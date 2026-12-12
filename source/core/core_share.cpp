@@ -83,7 +83,7 @@ async function readPackage(f){
 async function peek(list,pin){
   const start=Date.now();
   for(const f of list){
-    if(!/\.nsp$/i.test(f.name))continue;
+    if(!/\.ns[pz]$/i.test(f.name))continue;
     let pk=null;try{pk=await readPackage(f)}catch(e){}
     if(!pk||(!pk.titleId&&!pk.parts.length))continue;
     const url='/api/localsend-nx/v1/peek?name='+encodeURIComponent(f.name)+'&size='+f.size+(pk.titleId?'&titleId='+pk.titleId:'')+(pin?'&pin='+encodeURIComponent(pin):'');

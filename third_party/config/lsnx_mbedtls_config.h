@@ -21,6 +21,7 @@
 
 #if defined(__SWITCH__)
 #define MBEDTLS_SHA256_USE_ARMV8_A_CRYPTO_ONLY
+#define MBEDTLS_AES_USE_HARDWARE_ONLY
 /* mbedtls_ms_time() is provided by platform code. */
 #define MBEDTLS_PLATFORM_MS_TIME_ALT
 #endif

@@ -331,7 +331,7 @@ std::string mimeType(const std::string& fileName) {
         {"log", "text/plain"}, {"ini", "text/plain"}, {"pdf", "application/pdf"}, {"zip", "application/zip"},
         {"7z", "application/x-7z-compressed"}, {"rar", "application/vnd.rar"}, {"gz", "application/gzip"},
         {"apk", "application/vnd.android.package-archive"}, {"nro", "application/octet-stream"},
-        {"nsp", "application/octet-stream"}, {"xci", "application/octet-stream"},
+        {"nsp", "application/octet-stream"}, {"nsz", "application/octet-stream"}, {"xci", "application/octet-stream"},
     };
     std::string ext = extension(fileName);
     for (const auto& e : table) {

@@ -6,10 +6,12 @@
 #include <cstring>
 #include <functional>
 #include <map>
+#include <memory>
 #include <mutex>
 #include <switch.h>
 #include <vector>
 
+#include "ncz.hpp"
 #include "platform.hpp"
 #include "util.hpp"
 #include "write_behind.hpp"
@@ -67,9 +69,17 @@ bool parseContentId(const std::string& name, uint8_t id[16]) {
     return true;
 }
 
+// Content files: NCAs, or NCZs in compressed packages (NSZ).
+bool isContentName(const std::string& name) {
+    std::string lower = util::toLower(name);
+    return util::endsWith(lower, ".nca") || util::endsWith(lower, ".ncz");
+}
+
+bool isCompressed(const std::string& name) { return util::endsWith(util::toLower(name), ".ncz"); }
+
 class SwitchInstaller;
 
-// One run of the installer over a single .nsp.
+// One run of the installer over a single .nsp or .nsz.
 class Job {
 public:
     Job(SwitchInstaller& owner, ls::Core& core, const std::string& path, nsp::Storage storage, bool allowDowngrade)
@@ -114,11 +124,12 @@ private:
         NcmPlaceHolderId placeholder;
         uint8_t hash[32];
     };
-    enum class Arrival { Skip, Content, Small };
+    enum class Arrival { Skip, Content, Compressed, Small };
 
     bool fail(const std::string& message, Result rc = 0);
     bool openServices();
     bool installMeta(const nsp::Entry& entry);
+    const nsp::Entry* contentEntry(const uint8_t id[16]) const;
     bool writeContent(const nsp::Entry& entry, const uint8_t id[16], const uint8_t* fullHash, NcmPlaceHolderId& out);
     // The content in a placeholder: written from the package file, or checked when it arrived streamed.
     bool content(const nsp::Entry& entry, const uint8_t id[16], const uint8_t* fullHash, NcmPlaceHolderId& out);
@@ -151,6 +162,7 @@ private:
     Arrival arrival_ = Arrival::Skip;
     NcmPlaceHolderId incomingPlaceholder_{};
     Sha256Context incomingSha_{};
+    std::unique_ptr<nsp::NczDecoder> incomingNcz_;
     std::string incomingSmall_;
     std::vector<nsp::Meta> learned_;             // metas read while streaming, for the progress screen
     nsp::PackageInfo info_;
@@ -353,14 +365,11 @@ bool Job::run() {
     if (!nsp::readEntries(path_, entries_, error)) return false;
     collectIdHints();
     std::vector<const nsp::Entry*> metas;
-    bool compressed = false;
     for (const auto& e : entries_) {
-        std::string name = util::toLower(e.name);
-        if (util::endsWith(name, ".cnmt.nca")) metas.push_back(&e);
-        if (util::endsWith(name, ".nca")) owner_.addTotal(int64_t(e.size));
-        if (util::endsWith(name, ".ncz")) compressed = true;
+        if (util::endsWith(util::toLower(e.name), ".cnmt.nca")) metas.push_back(&e);
+        if (isContentName(e.name)) owner_.addTotal(int64_t(e.size));
     }
-    if (metas.empty()) return fail(compressed ? "Compressed packages (NSZ) can't be installed yet" : "This package has nothing to install");
+    if (metas.empty()) return fail("This package has nothing to install");
 
     file_ = fopen(path_.c_str(), "rb");
     if (!file_) return fail("Couldn't open the package");
@@ -405,22 +414,37 @@ bool Job::openServices() {
 bool Job::writeContent(const nsp::Entry& entry, const uint8_t id[16], const uint8_t* fullHash, NcmPlaceHolderId& out) {
     NcmContentStorage* cs = &stores_[0].cs;
     NcmContentId cid = contentId(id);
-    Result rc = ncmContentStorageGeneratePlaceHolderId(cs, &out);
-    if (R_SUCCEEDED(rc)) rc = ncmContentStorageCreatePlaceHolder(cs, &cid, &out, s64(entry.size));
-    if (R_FAILED(rc)) return fail("Couldn't make room for " + entry.name, rc);
-    placeholders_.push_back(out);
+    std::string why;
+    Result writeRc = 0;
+    auto create = [&](uint64_t size) {
+        writeRc = ncmContentStorageGeneratePlaceHolderId(cs, &out);
+        if (R_SUCCEEDED(writeRc)) writeRc = ncmContentStorageCreatePlaceHolder(cs, &cid, &out, s64(size));
+        if (R_FAILED(writeRc)) {
+            why = "Couldn't make room for " + entry.name;
+            return false;
+        }
+        placeholders_.push_back(out);
+        return true;
+    };
+    bool compressed = isCompressed(entry.name);
+    // An NCZ's placeholder is made once its header tells how big the NCA is.
+    if (!compressed && !create(entry.size)) return fail(why, writeRc);
 
     if (fseeko(file_, off_t(entry.offset), SEEK_SET) != 0) return fail("Couldn't read the package");
     Sha256Context sha;
     sha256ContextCreate(&sha);
-    // Reading the package and writing the content both hit the SD card, so they run on separate threads.
     uint64_t written = 0;
-    Result writeRc = 0;
-    ls::WriteBehind writer([&](const char* data, size_t size) {
+    auto put = [&](const char* data, size_t size) {
         sha256ContextUpdate(&sha, data, size);
         writeRc = ncmContentStorageWritePlaceHolder(cs, &out, written, data, size);
         if (R_FAILED(writeRc)) return false;
         written += size;
+        return true;
+    };
+    nsp::NczDecoder decoder({create, [&](uint64_t, const char* data, size_t size) { return put(data, size); }});
+    // Reading the package and writing the content both hit the SD card, so they run on separate threads.
+    ls::WriteBehind writer([&](const char* data, size_t size) {
+        if (compressed ? !decoder.write(data, size) : !put(data, size)) return false;
         if (report_) owner_.addDone(size);
         return true;
     }, kChunk, std::min<uint64_t>(kQueue, ls::BufferBudget::shared().limit()));
@@ -440,7 +464,12 @@ bool Job::writeContent(const nsp::Entry& entry, const uint8_t id[16], const uint
         writer.commit(n);
         at += n;
     }
-    if (!writer.finish()) return fail("Couldn't write " + entry.name, writeRc);
+    if (!writer.finish()) {
+        if (!why.empty()) return fail(why, writeRc);
+        if (compressed && !decoder.error().empty()) return fail(decoder.error());
+        return fail("Couldn't write " + entry.name, writeRc);
+    }
+    if (compressed && !decoder.finish()) return fail(decoder.error());
     uint8_t hash[32];
     sha256ContextGetHash(&sha, hash);
     // Content ids are the first half of the SHA-256 of the content, and the meta lists the full hash.
@@ -721,6 +750,11 @@ void Job::removeOld(const nsp::Meta& meta, const std::vector<InstalledKey>& keys
     }
 }
 
+const nsp::Entry* Job::contentEntry(const uint8_t id[16]) const {
+    const nsp::Entry* e = nsp::findEntry(entries_, nsp::hexId(id) + ".nca");
+    return e ? e : nsp::findEntry(entries_, nsp::hexId(id) + ".ncz");
+}
+
 bool Job::installMeta(const nsp::Entry& entry) {
     Store& target = stores_[0];
     if (!streamed_) owner_.setStep(nsp::InstallStatus::Step::Copying);
@@ -740,8 +774,12 @@ bool Job::installMeta(const nsp::Entry& entry) {
     core_.log("Package content %016lx v%u type 0x%x for %016lx, needs system %u", meta.id, meta.version, meta.type,
               applicationId, nsp::requiredSystemVersion(meta));
 
+    // Progress counts the bytes of the package, which are fewer than the content's when it's compressed.
     uint64_t contentBytes = 0;
-    for (const auto& c : meta.contents) contentBytes += c.size;
+    for (const auto& c : meta.contents) {
+        const nsp::Entry* e = contentEntry(c.id);
+        contentBytes += e ? e->size : c.size;
+    }
 
     std::vector<InstalledKey> keys = installedKeys(applicationId);
     for (const auto& k : keys) {
@@ -773,14 +811,14 @@ bool Job::installMeta(const nsp::Entry& entry) {
     for (const auto& c : meta.contents) {
         Item item;
         item.info = c;
-        item.entry = nsp::findEntry(entries_, nsp::hexId(c.id) + ".nca");
+        item.entry = contentEntry(c.id);
         if (!item.entry) return fail("The package is missing " + nsp::hexId(c.id) + ".nca");
-        if (item.entry->size != c.size) return fail(item.entry->name + " has the wrong size");
+        if (!isCompressed(item.entry->name) && item.entry->size != c.size) return fail(item.entry->name + " has the wrong size");
         NcmContentId cid = contentId(c.id);
         bool has = false;
         item.write = !(R_SUCCEEDED(ncmContentStorageHas(&target.cs, &has, &cid)) && has);
         if (item.write) needed += c.size;
-        else owner_.addTotal(-int64_t(c.size));
+        else owner_.addTotal(-int64_t(item.entry->size));
         items.push_back(item);
     }
     s64 freeBytes = 0;
@@ -884,20 +922,19 @@ bool Job::streamHeader(const std::vector<nsp::Entry>& entries) {
     streamed_ = true;
     entries_ = entries;
     collectIdHints();
-    bool metas = false, compressed = false;
+    bool metas = false;
     for (const auto& e : entries_) {
-        std::string name = util::toLower(e.name);
-        if (util::endsWith(name, ".cnmt.nca")) metas = true;
-        if (util::endsWith(name, ".ncz")) compressed = true;
+        if (util::endsWith(util::toLower(e.name), ".cnmt.nca")) metas = true;
     }
-    if (!metas) return fail(compressed ? "Compressed packages (NSZ) can't be installed yet" : "This package has nothing to install");
+    if (!metas) return fail("This package has nothing to install");
     if (!openServices()) return false;
 
     // Content that is already installed isn't written again, so only the rest needs room.
+    // Compressed content needs more than its size here; that only shows once it arrives.
     uint64_t needed = 0;
     for (const auto& e : entries_) {
         uint8_t id[16];
-        if (!util::endsWith(util::toLower(e.name), ".nca") || !parseContentId(e.name, id)) continue;
+        if (!isContentName(e.name) || !parseContentId(e.name, id)) continue;
         NcmContentId cid = contentId(id);
         bool has = false;
         if (!(R_SUCCEEDED(ncmContentStorageHas(&stores_[0].cs, &has, &cid)) && has)) needed += e.size;
@@ -922,18 +959,34 @@ bool Job::streamData(const nsp::Entry& e, uint64_t at, const char* data, size_t 
         std::string name = util::toLower(e.name);
         uint8_t id[16];
         arrival_ = Arrival::Skip;
-        if (util::endsWith(name, ".nca") && parseContentId(e.name, id)) {
+        if (isContentName(name) && parseContentId(e.name, id)) {
             NcmContentId cid = contentId(id);
             bool has = false;
             // The meta is always needed, to know what the package holds.
             bool installed = R_SUCCEEDED(ncmContentStorageHas(cs, &has, &cid)) && has;
-            if (!installed || util::endsWith(name, ".cnmt.nca")) {
+            auto create = [this, cs, cid, file = e.name](uint64_t ncaSize) {
                 Result rc = ncmContentStorageGeneratePlaceHolderId(cs, &incomingPlaceholder_);
-                if (R_SUCCEEDED(rc)) rc = ncmContentStorageCreatePlaceHolder(cs, &cid, &incomingPlaceholder_, s64(e.size));
-                if (R_FAILED(rc)) return fail("Couldn't make room for " + e.name, rc);
+                if (R_SUCCEEDED(rc)) rc = ncmContentStorageCreatePlaceHolder(cs, &cid, &incomingPlaceholder_, s64(ncaSize));
+                if (R_FAILED(rc)) return fail("Couldn't make room for " + file, rc);
                 placeholders_.push_back(incomingPlaceholder_);
+                return true;
+            };
+            if (!installed || util::endsWith(name, ".cnmt.nca")) {
                 sha256ContextCreate(&incomingSha_);
-                arrival_ = Arrival::Content;
+                if (isCompressed(name)) {
+                    // The NCA's size, and so its placeholder, comes from the NCZ's header.
+                    incomingNcz_ = std::make_unique<nsp::NczDecoder>(nsp::NczDecoder::Handler{
+                        create, [this, cs, file = e.name](uint64_t at, const char* nca, size_t n) {
+                            sha256ContextUpdate(&incomingSha_, nca, n);
+                            Result rc = ncmContentStorageWritePlaceHolder(cs, &incomingPlaceholder_, at, nca, n);
+                            if (R_FAILED(rc)) return fail("Couldn't write " + file, rc);
+                            return true;
+                        }});
+                    arrival_ = Arrival::Compressed;
+                } else {
+                    if (!create(e.size)) return false;
+                    arrival_ = Arrival::Content;
+                }
             }
         } else if ((util::endsWith(name, ".tik") || util::endsWith(name, ".cert")) && e.size <= 1024 * 1024) {
             incomingSmall_.clear();
@@ -947,6 +1000,12 @@ bool Job::streamData(const nsp::Entry& e, uint64_t at, const char* data, size_t 
             if (R_FAILED(rc)) return fail("Couldn't write " + e.name, rc);
             break;
         }
+        case Arrival::Compressed:
+            if (!incomingNcz_->write(data, size)) {
+                if (!incomingNcz_->error().empty()) return fail(incomingNcz_->error());
+                return false;
+            }
+            break;
         case Arrival::Small: incomingSmall_.append(data, size); break;
         case Arrival::Skip: break;
     }
@@ -957,7 +1016,13 @@ bool Job::streamEnd(const nsp::Entry& e) {
     if (e.size == 0) return true;
     if (arrival_ == Arrival::Small) {
         small_[util::toLower(e.name)] = std::move(incomingSmall_);
-    } else if (arrival_ == Arrival::Content) {
+    } else if (arrival_ == Arrival::Content || arrival_ == Arrival::Compressed) {
+        if (arrival_ == Arrival::Compressed) {
+            bool done = incomingNcz_->finish();
+            std::string why = incomingNcz_->error();
+            incomingNcz_.reset();
+            if (!done) return fail(why);
+        }
         Arrived a;
         a.placeholder = incomingPlaceholder_;
         sha256ContextGetHash(&incomingSha_, a.hash);
@@ -996,6 +1061,7 @@ void Job::learn(const nsp::Entry& e) {
         for (const auto& c : learned_[0].contents) {
             if (c.type != nsp::ContentControl) continue;
             auto it = arrived_.find(nsp::hexId(c.id) + ".nca");
+            if (it == arrived_.end()) it = arrived_.find(nsp::hexId(c.id) + ".ncz");
             if (it == arrived_.end()) break;
             controlTried_ = true;
             FsFileSystem fs;

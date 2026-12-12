@@ -6,3 +6,4 @@ host-data/
 *.nacp
 *.lst
 third_party/mbedtls/
+third_party/zstd/
