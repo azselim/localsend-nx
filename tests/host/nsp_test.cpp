@@ -27,6 +27,45 @@ void put(std::string& s, size_t at, uint64_t v, int bytes) {
     for (int i = 0; i < bytes; i++) s[at + size_t(i)] = char(v >> (8 * i));
 }
 
+// A game card partition table: like PFS0, with 0x40-byte entries that also carry a hash.
+std::string hfs0(const std::vector<std::pair<std::string, std::string>>& files) {
+    std::string names;
+    std::vector<uint32_t> nameAt;
+    for (const auto& f : files) {
+        nameAt.push_back(uint32_t(names.size()));
+        names += f.first + '\0';
+    }
+    while (names.size() % 16) names += '\0';
+    std::string out("HFS0", 4);
+    put(out, 4, files.size(), 4);
+    put(out, 8, names.size(), 4);
+    put(out, 12, 0, 4);
+    uint64_t offset = 0;
+    for (size_t i = 0; i < files.size(); i++) {
+        size_t e = 16 + i * 0x40;
+        put(out, e, offset, 8);
+        put(out, e + 8, files[i].second.size(), 8);
+        put(out, e + 16, nameAt[i], 4);
+        put(out, e + 0x3F, 0, 1);
+        offset += files[i].second.size();
+    }
+    out += names;
+    for (const auto& f : files) out += f.second;
+    return out;
+}
+
+// A game card image: its header, then the root partition table at 0xF000. Full dumps start with a key area.
+std::string xci(const std::vector<std::pair<std::string, std::string>>& secure, bool keyArea) {
+    size_t base = keyArea ? 0x1000 : 0;
+    std::string out(base + 0xF000, '\0');
+    memcpy(&out[base + 0x100], "HEAD", 4);
+    put(out, base + 0x130, 0xF000, 8);
+    out += hfs0({{"update", hfs0({{"0badf00d0badf00d0badf00d0badf00d.nca", std::string(70000, 'u')}})},
+                 {"normal", hfs0({{"normal.bin", std::string(100, 'n')}})},
+                 {"secure", hfs0(secure)}});
+    return out;
+}
+
 std::string pfs0(const std::vector<std::pair<std::string, std::string>>& files) {
     std::string names;
     std::vector<uint32_t> nameAt;
@@ -250,6 +289,70 @@ int main() {
     }
 
     {
+        const std::vector<std::pair<std::string, std::string>> secure = {
+            {"0123456789abcdef0123456789abcdef.cnmt.nca", std::string(700, 'm')},
+            {"00112233445566778899aabbccddeeff.nca", std::string(9000, 'p')}};
+        bool read = true, streamed = true;
+        for (bool keyArea : {false, true}) {
+            std::string image = xci(secure, keyArea);
+            std::string xciPath = util::joinPath(dir, "sample.xci");
+            util::writeFileAtomic(xciPath, image);
+            read = read && nsp::readEntries(xciPath, entries, error) && entries.size() == 2 && entries[0].gamecard &&
+                   entries[1].name == secure[1].first && image.compare(size_t(entries[1].offset), 9000, secure[1].second) == 0;
+            for (size_t piece : {size_t(1), size_t(999), size_t(65536)}) {
+                std::vector<std::pair<std::string, std::string>> files;
+                bool complete = false;
+                streamed = streamed && stream(image, piece, files, complete) && complete && files.size() == 2 &&
+                           files[0].first == secure[0].first + " (end)" && files[1].second == secure[1].second;
+            }
+        }
+        check(read, "reads the secure partition of game card images, with or without a key area");
+        check(streamed, "streams game card images, passing over the update partition");
+        std::string image = xci(secure, false);
+        std::vector<std::pair<std::string, std::string>> files;
+        bool complete = true;
+        check(stream(image.substr(0, image.size() - 100), 4096, files, complete, image.size()) && !complete,
+              "a cut off game card image isn't complete");
+        std::string noSecure = image;
+        size_t secureName = noSecure.find("secure");
+        noSecure[secureName] = 'x';
+        check(!stream(noSecure, 4096, files, complete), "rejects game card images without a secure partition");
+    }
+
+    {
+        // A game card NCA's header, encrypted the way NCA headers are: AES-XTS per 0x200 sector, big-endian tweak.
+        uint8_t key[32];
+        for (int i = 0; i < 32; i++) key[i] = uint8_t(i * 7 + 3);
+        std::string plain(nsp::kNcaHeadSize, '\0');
+        for (size_t i = 0; i < plain.size(); i++) plain[i] = char(i * 13);
+        memcpy(&plain[0x200], "NCA3", 4);
+        plain[0x204] = 1;
+        auto crypt = [&](const std::string& in, int mode) {
+            std::string out(in.size(), '\0');
+            mbedtls_aes_xts_context xts;
+            mbedtls_aes_xts_init(&xts);
+            if (mode == MBEDTLS_AES_ENCRYPT) mbedtls_aes_xts_setkey_enc(&xts, key, 256);
+            else mbedtls_aes_xts_setkey_dec(&xts, key, 256);
+            for (size_t sector = 0; sector < in.size() / 0x200; sector++) {
+                unsigned char tweak[16] = {};
+                tweak[15] = uint8_t(sector);
+                mbedtls_aes_crypt_xts(&xts, mode, 0x200, tweak, reinterpret_cast<const unsigned char*>(in.data() + sector * 0x200),
+                                      reinterpret_cast<unsigned char*>(&out[sector * 0x200]));
+            }
+            mbedtls_aes_xts_free(&xts);
+            return out;
+        };
+        std::string head = crypt(plain, MBEDTLS_AES_ENCRYPT);
+        check(nsp::markDownloaded(head.data(), key), "marks a game card NCA");
+        std::string after = crypt(head, MBEDTLS_AES_DECRYPT);
+        plain[0x204] = 0;
+        check(after == plain, "only the distribution type changes");
+        check(!nsp::markDownloaded(head.data(), key), "leaves downloaded NCAs alone");
+        std::string other = crypt(std::string(nsp::kNcaHeadSize, 'x'), MBEDTLS_AES_ENCRYPT);
+        check(!nsp::markDownloaded(other.data(), key), "leaves data that isn't an NCA header alone");
+    }
+
+    {
         uint64_t id = 0;
         bool hasVersion = false;
         uint32_t version = 0;
@@ -260,7 +363,7 @@ int main() {
               "content type from a title id");
         nsp::parseFileName("plain name [JP].nsp", id, hasVersion, version);
         check(id == 0 && !hasVersion, "names without ids");
-        check(nsp::isPackageName("a.NSP") && nsp::isPackageName("a.nsz") && !nsp::isPackageName("a.xci") && !nsp::isPackageName("nsp"), "recognizes package names");
+        check(nsp::isPackageName("a.NSP") && nsp::isPackageName("a.nsz") && nsp::isPackageName("a.Xci") && !nsp::isPackageName("a.xcz") && !nsp::isPackageName("nsp"), "recognizes package names");
 
         nsp::parseFileName("SMO_0100000000010000_v0.nsp", id, hasVersion, version);
         check(id == 0x0100000000010000ull && hasVersion && version == 0, "ids and versions outside brackets");

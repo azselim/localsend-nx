@@ -77,9 +77,71 @@ bool isContentName(const std::string& name) {
 
 bool isCompressed(const std::string& name) { return util::endsWith(util::toLower(name), ".ncz"); }
 
+// The console's NCA header key, which the security processor derives from the same sources the system uses.
+bool headerKey(uint8_t out[32]) {
+    static const uint8_t kekSource[16] = {0x1F, 0x12, 0x91, 0x3A, 0x4A, 0xCB, 0xF0, 0x0D, 0x4C, 0xDE, 0x3A, 0xF6, 0xD5, 0x23, 0x88, 0x2A};
+    static const uint8_t keySource[32] = {0x5A, 0x3E, 0xD8, 0x4F, 0xDE, 0xC0, 0xD8, 0x26, 0x31, 0xF7, 0xE2, 0x5D, 0x19, 0x7B, 0xF5, 0xD0,
+                                          0x1C, 0x9B, 0x7B, 0xFA, 0xF6, 0x28, 0x18, 0x3D, 0x71, 0xF6, 0x4D, 0x73, 0xF1, 0x50, 0xB9, 0xD2};
+    static std::mutex mutex;
+    static int state = 0;  // 0 not tried, 1 derived, -1 failed
+    static uint8_t key[32];
+    std::lock_guard<std::mutex> lock(mutex);
+    if (state == 0) {
+        state = -1;
+        if (R_SUCCEEDED(splCryptoInitialize())) {
+            u8 kek[16];
+            if (R_SUCCEEDED(splCryptoGenerateAesKek(kekSource, 0, 0, kek)) && R_SUCCEEDED(splCryptoGenerateAesKey(kek, keySource, key)) &&
+                R_SUCCEEDED(splCryptoGenerateAesKey(kek, keySource + 16, key + 16))) {
+                state = 1;
+            }
+            splCryptoExit();
+        }
+    }
+    if (state == 1) memcpy(out, key, sizeof(key));
+    return state == 1;
+}
+
+// Holds back the start of game card content until its header is marked for use from storage.
+class CardHead {
+public:
+    using Write = std::function<bool(uint64_t at, const char* data, size_t size)>;
+
+    // A null key passes the content through as it is.
+    void reset(const uint8_t* key) {
+        key_ = key;
+        head_.clear();
+        done_ = !key;
+    }
+
+    bool feed(uint64_t at, const char* data, size_t size, const Write& write) {
+        if (!done_) {
+            size_t take = std::min(size, nsp::kNcaHeadSize - head_.size());
+            head_.append(data, take);
+            at += take, data += take, size -= take;
+            if (head_.size() < nsp::kNcaHeadSize) return true;
+            nsp::markDownloaded(head_.data(), key_);
+            done_ = true;
+            if (!write(0, head_.data(), head_.size())) return false;
+        }
+        return size == 0 || write(at, data, size);
+    }
+
+    // Content too short to be an NCA goes out unchanged.
+    bool flush(const Write& write) {
+        if (done_ || head_.empty()) return true;
+        done_ = true;
+        return write(0, head_.data(), head_.size());
+    }
+
+private:
+    const uint8_t* key_ = nullptr;
+    std::string head_;
+    bool done_ = true;
+};
+
 class SwitchInstaller;
 
-// One run of the installer over a single .nsp or .nsz.
+// One run of the installer over a single .nsp, .nsz or .xci.
 class Job {
 public:
     Job(SwitchInstaller& owner, ls::Core& core, const std::string& path, nsp::Storage storage, bool allowDowngrade)
@@ -130,6 +192,9 @@ private:
     bool openServices();
     bool installMeta(const nsp::Entry& entry);
     const nsp::Entry* contentEntry(const uint8_t id[16]) const;
+    bool prepareGamecard();
+    bool takeIncoming(uint64_t at, const char* data, size_t size);
+    bool writeIncoming(uint64_t at, const char* data, size_t size);
     bool writeContent(const nsp::Entry& entry, const uint8_t id[16], const uint8_t* fullHash, NcmPlaceHolderId& out);
     // The content in a placeholder: written from the package file, or checked when it arrived streamed.
     bool content(const nsp::Entry& entry, const uint8_t id[16], const uint8_t* fullHash, NcmPlaceHolderId& out);
@@ -163,6 +228,9 @@ private:
     NcmPlaceHolderId incomingPlaceholder_{};
     Sha256Context incomingSha_{};
     std::unique_ptr<nsp::NczDecoder> incomingNcz_;
+    CardHead incomingCard_;
+    std::string incomingName_;
+    uint8_t headerKey_[32] = {};  // for content from game card images
     std::string incomingSmall_;
     std::vector<nsp::Meta> learned_;             // metas read while streaming, for the progress screen
     nsp::PackageInfo info_;
@@ -370,6 +438,7 @@ bool Job::run() {
         if (isContentName(e.name)) owner_.addTotal(int64_t(e.size));
     }
     if (metas.empty()) return fail("This package has nothing to install");
+    if (!prepareGamecard()) return false;
 
     file_ = fopen(path_.c_str(), "rb");
     if (!file_) return fail("Couldn't open the package");
@@ -434,10 +503,16 @@ bool Job::writeContent(const nsp::Entry& entry, const uint8_t id[16], const uint
     Sha256Context sha;
     sha256ContextCreate(&sha);
     uint64_t written = 0;
+    CardHead card;
+    card.reset(entry.gamecard ? headerKey_ : nullptr);
+    auto store = [&](uint64_t at, const char* data, size_t size) {
+        writeRc = ncmContentStorageWritePlaceHolder(cs, &out, at, data, size);
+        return R_SUCCEEDED(writeRc);
+    };
+    // The hash is of the content as packaged, before a game card header is changed.
     auto put = [&](const char* data, size_t size) {
         sha256ContextUpdate(&sha, data, size);
-        writeRc = ncmContentStorageWritePlaceHolder(cs, &out, written, data, size);
-        if (R_FAILED(writeRc)) return false;
+        if (!card.feed(written, data, size, store)) return false;
         written += size;
         return true;
     };
@@ -470,6 +545,7 @@ bool Job::writeContent(const nsp::Entry& entry, const uint8_t id[16], const uint
         return fail("Couldn't write " + entry.name, writeRc);
     }
     if (compressed && !decoder.finish()) return fail(decoder.error());
+    if (!card.flush(store)) return fail("Couldn't write " + entry.name, writeRc);
     uint8_t hash[32];
     sha256ContextGetHash(&sha, hash);
     // Content ids are the first half of the SHA-256 of the content, and the meta lists the full hash.
@@ -607,7 +683,7 @@ static void readControl(FsFileSystem& fs, nsp::PackageInfo& out) {
 
 bool Job::inspect(nsp::PackageInfo& out) {
     report_ = false;
-    if (!nsp::readEntries(path_, entries_, error)) return false;
+    if (!nsp::readEntries(path_, entries_, error) || !prepareGamecard()) return false;
     collectIdHints();
     file_ = fopen(path_.c_str(), "rb");
     if (!file_) return fail("Couldn't open the package");
@@ -927,7 +1003,7 @@ bool Job::streamHeader(const std::vector<nsp::Entry>& entries) {
         if (util::endsWith(util::toLower(e.name), ".cnmt.nca")) metas = true;
     }
     if (!metas) return fail("This package has nothing to install");
-    if (!openServices()) return false;
+    if (!prepareGamecard() || !openServices()) return false;
 
     // Content that is already installed isn't written again, so only the rest needs room.
     // Compressed content needs more than its size here; that only shows once it arrives.
@@ -973,15 +1049,12 @@ bool Job::streamData(const nsp::Entry& e, uint64_t at, const char* data, size_t 
             };
             if (!installed || util::endsWith(name, ".cnmt.nca")) {
                 sha256ContextCreate(&incomingSha_);
+                incomingCard_.reset(e.gamecard ? headerKey_ : nullptr);
+                incomingName_ = e.name;
                 if (isCompressed(name)) {
                     // The NCA's size, and so its placeholder, comes from the NCZ's header.
                     incomingNcz_ = std::make_unique<nsp::NczDecoder>(nsp::NczDecoder::Handler{
-                        create, [this, cs, file = e.name](uint64_t at, const char* nca, size_t n) {
-                            sha256ContextUpdate(&incomingSha_, nca, n);
-                            Result rc = ncmContentStorageWritePlaceHolder(cs, &incomingPlaceholder_, at, nca, n);
-                            if (R_FAILED(rc)) return fail("Couldn't write " + file, rc);
-                            return true;
-                        }});
+                        create, [this](uint64_t at, const char* nca, size_t n) { return takeIncoming(at, nca, n); }});
                     arrival_ = Arrival::Compressed;
                 } else {
                     if (!create(e.size)) return false;
@@ -994,12 +1067,9 @@ bool Job::streamData(const nsp::Entry& e, uint64_t at, const char* data, size_t 
         }
     }
     switch (arrival_) {
-        case Arrival::Content: {
-            sha256ContextUpdate(&incomingSha_, data, size);
-            Result rc = ncmContentStorageWritePlaceHolder(cs, &incomingPlaceholder_, at, data, size);
-            if (R_FAILED(rc)) return fail("Couldn't write " + e.name, rc);
+        case Arrival::Content:
+            if (!takeIncoming(at, data, size)) return false;
             break;
-        }
         case Arrival::Compressed:
             if (!incomingNcz_->write(data, size)) {
                 if (!incomingNcz_->error().empty()) return fail(incomingNcz_->error());
@@ -1009,6 +1079,24 @@ bool Job::streamData(const nsp::Entry& e, uint64_t at, const char* data, size_t 
         case Arrival::Small: incomingSmall_.append(data, size); break;
         case Arrival::Skip: break;
     }
+    return true;
+}
+
+bool Job::prepareGamecard() {
+    bool gamecard = std::any_of(entries_.begin(), entries_.end(), [](const nsp::Entry& e) { return e.gamecard; });
+    if (gamecard && !headerKey(headerKey_)) return fail("Couldn't get the key needed to install game card images");
+    return true;
+}
+
+// Content as it arrives: hashed as packaged, then written with a game card header marked for use from storage.
+bool Job::takeIncoming(uint64_t at, const char* data, size_t size) {
+    sha256ContextUpdate(&incomingSha_, data, size);
+    return incomingCard_.feed(at, data, size, [this](uint64_t to, const char* d, size_t n) { return writeIncoming(to, d, n); });
+}
+
+bool Job::writeIncoming(uint64_t at, const char* data, size_t size) {
+    Result rc = ncmContentStorageWritePlaceHolder(&stores_[0].cs, &incomingPlaceholder_, at, data, size);
+    if (R_FAILED(rc)) return fail("Couldn't write " + incomingName_, rc);
     return true;
 }
 
@@ -1023,6 +1111,7 @@ bool Job::streamEnd(const nsp::Entry& e) {
             incomingNcz_.reset();
             if (!done) return fail(why);
         }
+        if (!incomingCard_.flush([this](uint64_t at, const char* data, size_t size) { return writeIncoming(at, data, size); })) return false;
         Arrived a;
         a.placeholder = incomingPlaceholder_;
         sha256ContextGetHash(&incomingSha_, a.hash);

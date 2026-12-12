@@ -60,11 +60,12 @@ It's written in C++ against libnx, renders its own UI, and is meant to look and 
   notification tells you when one is out.
 - **Install and update homebrew**: send it any `.nro` and it offers to update the matching app on your SD card
   (LocalSend NX included) or install it to `/switch/` if you don't have it yet.
-- **Install `.nsp` and `.nsz` packages**: a received package (game, update or DLC) installs straight from the network
-  to the SD card or system memory as it arrives, without saving the package first, and shows up on the HOME menu.
-  Compressed `.nsz` packages are decompressed on the fly. Every file is checked against its SHA-256 hash, a newer
-  installed version isn't replaced without asking, and a failed install leaves nothing behind. Needs custom firmware
-  with signature patches for most packages. `.xci` isn't supported yet.
+- **Install `.nsp`, `.nsz` and `.xci` packages**: a received package (game, update or DLC) installs straight from the
+  network to the SD card or system memory as it arrives, without saving the package first, and shows up on the HOME
+  menu. Compressed `.nsz` packages are decompressed on the fly, and game card images (`.xci`) are converted to installed
+  content, skipping the system update they carry. Every file is checked against its SHA-256 hash, a newer installed
+  version isn't replaced without asking, and a failed install leaves nothing behind. Needs custom firmware with
+  signature patches for most packages. Compressed game card images (`.xcz`) aren't supported.
 - **Package details before you accept**: the game's name and icon come from the title ID in the file name, looked up
   on the console or online. When the name has no title ID, they appear once it starts installing. Sending from the
   "Receive via link" page shows them before you accept, since the page reads them from inside the package, including

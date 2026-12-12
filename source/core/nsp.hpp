@@ -8,20 +8,54 @@
 
 namespace nsp {
 
-// A file inside an .nsp, which is a PFS0 archive. Offsets are from the start of the .nsp.
+// A file inside a package. Offsets are from the start of the package.
+// An .nsp or .nsz is a PFS0 archive of these; an .xci is a game card image whose "secure" partition holds them.
 struct Entry {
     std::string name;
     uint64_t offset = 0;
     uint64_t size = 0;
+    bool gamecard = false;  // content from a game card image, marked for use from a game card
 };
 
 bool readEntries(const std::string& path, std::vector<Entry>& out, std::string& error);
-const Entry* findEntry(const std::vector<Entry>& entries, const std::string& name);
-// Length of the header, file table included, from its first 16 bytes.
-bool headerSize(const uint8_t head[16], size_t& total, std::string& error);
-bool parseHeader(const std::string& header, uint64_t fileSize, std::vector<Entry>& out, std::string& error);
 
-// Reads an .nsp in a single pass as it arrives: the file table, then the data of each file in the order it's stored.
+// The part of an NCA's header that says whether it's used from a game card: the first 0x400 bytes.
+constexpr size_t kNcaHeadSize = 0x400;
+// Marks a game card NCA for use from storage, which installed content needs. `head` is still encrypted, and
+// `headerKey` is the console's NCA header key. False when nothing needed changing.
+bool markDownloaded(char head[kNcaHeadSize], const uint8_t headerKey[32]);
+const Entry* findEntry(const std::vector<Entry>& entries, const std::string& name);
+
+// Finds the files of a package by reading its headers in order, one piece at a time.
+class Locator {
+public:
+    explicit Locator(uint64_t fileSize);
+    // The bytes it needs next, always further into the file than the ones before. Size 0 once done or failed.
+    uint64_t offset() const { return blobAt_ + blob_.size(); }
+    size_t size() const;
+    // Takes up to size() bytes from offset(). False once the package turned out malformed.
+    bool give(const char* data, size_t size);
+    bool done() const { return stage_ == Stage::Done; }
+    const std::vector<Entry>& entries() const { return entries_; }  // in the package's order
+    const std::string& error() const { return error_; }
+
+private:
+    enum class Stage { Detect, Pfs, Card, Root, Secure, Done, Failed };
+    bool fail(const std::string& message);
+    bool table(const char* magic, size_t entrySize, bool& complete);
+    bool parse(size_t entrySize, bool gamecard, std::vector<Entry>& out);
+    void next(uint64_t at, Stage stage);
+
+    uint64_t fileSize_;
+    Stage stage_ = Stage::Detect;
+    uint64_t blobAt_ = 0;  // where the header being read starts
+    std::string blob_;
+    size_t want_ = 16;     // how much of it is needed
+    std::vector<Entry> entries_;
+    std::string error_;
+};
+
+// Reads a package in a single pass as it arrives: its headers, then the data of each file in the order it's stored.
 class StreamReader {
 public:
     struct Handler {
@@ -41,10 +75,8 @@ private:
     bool advance();
     bool fail(const std::string& message);
 
-    uint64_t fileSize_;
     Handler handler_;
-    std::string header_;
-    size_t headerSize_ = 0;
+    Locator locator_;
     std::vector<Entry> entries_;
     size_t current_ = 0;
     bool inEntry_ = false, ready_ = false, failed_ = false;

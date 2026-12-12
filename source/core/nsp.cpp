@@ -21,47 +21,129 @@ constexpr size_t kPackagedInfoSize = 0x38;
 
 } // namespace
 
-bool headerSize(const uint8_t head[16], size_t& total, std::string& error) {
-    uint32_t count = le32(head + 4), namesSize = le32(head + 8);
-    // Packages hold a handful of files; anything far larger is not an .nsp.
-    if (memcmp(head, "PFS0", 4) != 0 || count == 0 || count > 4096 || namesSize > 1024 * 1024) {
-        error = "This isn't an NSP package";
-        return false;
-    }
-    total = 16 + size_t(count) * 0x18 + namesSize;
+namespace {
+
+const char* const kNotPackage = "This isn't an NSP, NSZ or XCI package";
+const char* const kDamaged = "The package is damaged or incomplete";
+
+}  // namespace
+
+Locator::Locator(uint64_t fileSize) : fileSize_(fileSize) {}
+
+size_t Locator::size() const {
+    if (stage_ == Stage::Done || stage_ == Stage::Failed) return 0;
+    return want_ - blob_.size();
+}
+
+bool Locator::fail(const std::string& message) {
+    if (error_.empty()) error_ = message;
+    stage_ = Stage::Failed;
+    entries_.clear();
+    return false;
+}
+
+void Locator::next(uint64_t at, Stage stage) {
+    blobAt_ = at;
+    blob_.clear();
+    want_ = 16;
+    stage_ = stage;
+}
+
+// A PFS0 or HFS0 file table: its first 16 bytes give its size, then the rest arrives.
+bool Locator::table(const char* magic, size_t entrySize, bool& complete) {
+    complete = blob_.size() > 16;
+    if (complete) return true;
+    const auto* p = reinterpret_cast<const uint8_t*>(blob_.data());
+    uint32_t count = le32(p + 4), namesSize = le32(p + 8);
+    // Packages hold a handful of files; anything far larger isn't one.
+    if (memcmp(p, magic, 4) != 0 || count == 0 || count > 4096 || namesSize > 1024 * 1024) return false;
+    want_ = 16 + size_t(count) * entrySize + namesSize;
     return true;
 }
 
-bool parseHeader(const std::string& header, uint64_t fileSize, std::vector<Entry>& out, std::string& error) {
+bool Locator::parse(size_t entrySize, bool gamecard, std::vector<Entry>& out) {
     out.clear();
-    size_t total = 0;
-    if (header.size() < 16 || !headerSize(reinterpret_cast<const uint8_t*>(header.data()), total, error)) {
-        if (error.empty()) error = "This isn't an NSP package";
-        return false;
-    }
-    if (header.size() < total) {
-        error = "This isn't an NSP package";
-        return false;
-    }
-    const auto* bytes = reinterpret_cast<const uint8_t*>(header.data());
+    const auto* bytes = reinterpret_cast<const uint8_t*>(blob_.data());
     uint32_t count = le32(bytes + 4), namesSize = le32(bytes + 8);
-    uint64_t dataStart = total;
-    const char* names = header.data() + 16 + size_t(count) * 0x18;
+    uint64_t dataStart = blobAt_ + blob_.size();
+    const char* names = blob_.data() + 16 + size_t(count) * entrySize;
     for (uint32_t i = 0; i < count; i++) {
-        const uint8_t* e = bytes + 16 + size_t(i) * 0x18;
+        const uint8_t* e = bytes + 16 + size_t(i) * entrySize;
         Entry entry;
-        entry.offset = dataStart + le64(e);
+        uint64_t relative = le64(e);
         entry.size = le64(e + 8);
+        entry.gamecard = gamecard;
         uint32_t nameAt = le32(e + 16);
-        if (nameAt >= namesSize || entry.offset < dataStart || entry.size > fileSize || entry.offset > fileSize - entry.size) {
-            error = "The package is damaged or incomplete";
-            out.clear();
-            return false;
-        }
+        if (nameAt >= namesSize || relative > fileSize_ || entry.size > fileSize_) return false;
+        entry.offset = dataStart + relative;
+        if (entry.offset > fileSize_ - entry.size) return false;
         entry.name.assign(names + nameAt, strnlen(names + nameAt, namesSize - nameAt));
         out.push_back(std::move(entry));
     }
     return true;
+}
+
+bool Locator::give(const char* data, size_t size) {
+    size = std::min(size, this->size());
+    if (size == 0) return stage_ != Stage::Failed;
+    blob_.append(data, size);
+    if (blob_.size() < want_) return true;
+    bool complete = false;
+    switch (stage_) {
+        case Stage::Detect:
+            if (memcmp(blob_.data(), "PFS0", 4) != 0) {
+                // A game card image starts with its header, or with a key area before it in full dumps.
+                stage_ = Stage::Card;
+                want_ = 0x200;
+                break;
+            }
+            stage_ = Stage::Pfs;
+            [[fallthrough]];
+        case Stage::Pfs:
+            if (!table("PFS0", 0x18, complete)) return fail(kNotPackage);
+            if (!complete) break;
+            if (!parse(0x18, false, entries_)) return fail(kDamaged);
+            stage_ = Stage::Done;
+            return true;
+        case Stage::Card: {
+            size_t base = 0;
+            if (blob_.size() == 0x200 && memcmp(blob_.data() + 0x100, "HEAD", 4) != 0) {
+                want_ = 0x1200;
+                break;
+            }
+            if (blob_.size() == 0x1200) {
+                if (memcmp(blob_.data() + 0x1100, "HEAD", 4) != 0) return fail(kNotPackage);
+                base = 0x1000;
+            }
+            // The root partition table, which lists the update, normal and secure partitions. It's at 0xF000 on
+            // every card, which also covers images whose header doesn't say.
+            uint64_t root = base + le64(reinterpret_cast<const uint8_t*>(blob_.data()) + base + 0x130);
+            if (root < offset() || root >= fileSize_) root = base + 0xF000;
+            if (root >= fileSize_) return fail(kDamaged);
+            next(root, Stage::Root);
+            break;
+        }
+        case Stage::Root: {
+            if (!table("HFS0", 0x40, complete)) return fail(kDamaged);
+            if (!complete) break;
+            std::vector<Entry> partitions;
+            if (!parse(0x40, false, partitions)) return fail(kDamaged);
+            const Entry* secure = findEntry(partitions, "secure");
+            if (!secure) return fail("The game card image has no secure partition");
+            next(secure->offset, Stage::Secure);
+            break;
+        }
+        case Stage::Secure:
+            if (!table("HFS0", 0x40, complete)) return fail(kDamaged);
+            if (!complete) break;
+            if (!parse(0x40, true, entries_)) return fail(kDamaged);
+            stage_ = Stage::Done;
+            return true;
+        case Stage::Done:
+        case Stage::Failed: break;
+    }
+    if (stage_ != Stage::Failed && blobAt_ + want_ > fileSize_) return fail(blobAt_ == 0 ? kNotPackage : kDamaged);
+    return stage_ != Stage::Failed;
 }
 
 bool readEntries(const std::string& path, std::vector<Entry>& out, std::string& error) {
@@ -71,24 +153,28 @@ bool readEntries(const std::string& path, std::vector<Entry>& out, std::string& 
         error = "Couldn't open the file";
         return false;
     }
-    std::string header(16, '\0');
-    size_t total = 0;
-    bool ok = fread(header.data(), 1, 16, f) == 16 && headerSize(reinterpret_cast<const uint8_t*>(header.data()), total, error);
-    if (ok) {
-        header.resize(total);
-        ok = fread(header.data() + 16, 1, total - 16, f) == total - 16;
-    }
     fseeko(f, 0, SEEK_END);
-    uint64_t fileSize = uint64_t(ftello(f));
+    Locator locator(uint64_t(ftello(f)));
+    std::string buffer;
+    while (locator.size() > 0) {
+        buffer.resize(locator.size());
+        if (fseeko(f, off_t(locator.offset()), SEEK_SET) != 0 || fread(buffer.data(), 1, buffer.size(), f) != buffer.size()) {
+            fclose(f);
+            error = locator.offset() < 16 ? kNotPackage : kDamaged;
+            return false;
+        }
+        if (!locator.give(buffer.data(), buffer.size())) break;
+    }
     fclose(f);
-    if (!ok) {
-        error = "This isn't an NSP package";
+    if (!locator.done()) {
+        error = locator.error().empty() ? kNotPackage : locator.error();
         return false;
     }
-    return parseHeader(header, fileSize, out, error);
+    out = locator.entries();
+    return true;
 }
 
-StreamReader::StreamReader(uint64_t fileSize, Handler handler) : fileSize_(fileSize), handler_(std::move(handler)) {}
+StreamReader::StreamReader(uint64_t fileSize, Handler handler) : handler_(std::move(handler)), locator_(fileSize) {}
 
 bool StreamReader::fail(const std::string& message) {
     if (error_.empty()) error_ = message;
@@ -114,13 +200,17 @@ bool StreamReader::advance() {
 bool StreamReader::write(const char* data, size_t size) {
     if (failed_) return false;
     while (!ready_ && size > 0) {
-        size_t want = (header_.size() < 16 ? 16 : headerSize_) - header_.size();
-        size_t take = std::min(want, size);
-        header_.append(data, take);
+        // Parts of the package before the headers it needs, like a game card's update partition, are passed over.
+        if (pos_ < locator_.offset()) {
+            size_t skip = size_t(std::min<uint64_t>(size, locator_.offset() - pos_));
+            pos_ += skip, data += skip, size -= skip;
+            continue;
+        }
+        size_t take = std::min(size, locator_.size());
+        if (!locator_.give(data, take)) return fail(locator_.error());
         pos_ += take, data += take, size -= take;
-        if (header_.size() == 16 && !headerSize(reinterpret_cast<const uint8_t*>(header_.data()), headerSize_, error_)) return fail(error_);
-        if (header_.size() < 16 || header_.size() < headerSize_) continue;
-        if (!parseHeader(header_, fileSize_, entries_, error_)) return fail(error_);
+        if (!locator_.done()) continue;
+        entries_ = locator_.entries();
         std::stable_sort(entries_.begin(), entries_.end(), [](const Entry& a, const Entry& b) { return a.offset < b.offset; });
         for (size_t i = 1; i < entries_.size(); i++) {
             if (entries_[i].offset < entries_[i - 1].offset + entries_[i - 1].size) return fail("The package is damaged or incomplete");
@@ -322,7 +412,7 @@ uint8_t guessType(uint64_t titleId) {
 
 bool isPackageName(const std::string& name) {
     std::string ext = util::extension(name);
-    return util::iequals(ext, "nsp") || util::iequals(ext, "nsz");
+    return util::iequals(ext, "nsp") || util::iequals(ext, "nsz") || util::iequals(ext, "xci");
 }
 
 std::string hexId(const uint8_t id[16]) {
