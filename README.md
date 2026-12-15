@@ -73,7 +73,13 @@ It's written in C++ against libnx, renders its own UI, and is meant to look and 
 
 **No app on the other side? Use a browser**
 - **Share via link**: shows a QR code. Anyone on your Wi-Fi opens it in a browser and downloads, after you allow them.
-- **Receive via link**: phones and computers upload files from a web page.
+- **Receive via link**: phones and computers upload files from a web page. Drop files on it, check the list (games
+  show their name, icon and version), remove what you don't want, and choose whether games install to the SD card or
+  system memory, or are saved as files, right from the browser.
+- **Trusted browsers**: a browser that scans the QR code on the Switch is trusted, and so is one you choose "Always
+  accept" for. Trusted browsers send and install without a prompt on the Switch, which helps when it's docked across
+  the room, and can download shared files right away. Settings → Trusted browsers forgets them all. Trust is kept in a
+  cookie for the Switch's address, so a browser is asked about again if the Switch gets a new IP address.
 
 **Also**
 - History of received files and messages.
