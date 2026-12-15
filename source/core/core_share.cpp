@@ -14,50 +14,113 @@ static const char* kWebPage = R"HTML(<!doctype html>
 <html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>LocalSend NX</title>
 <style>
-body{margin:0;background:#0e1514;color:#e2eae8;font:16px system-ui,-apple-system,sans-serif}
-main{max-width:640px;margin:0 auto;padding:28px 20px}
-h1{font-size:26px;margin:0 0 4px}.dim{color:#9dadaa}.faint{color:#667774;font-size:13px}
-.card{background:#182421;border-radius:16px;padding:16px 18px;margin:14px 0}
-.row{display:flex;align-items:center;gap:12px;padding:10px 0;border-top:1px solid #22302e}
-.row:first-child{border-top:0}.name{flex:1;word-break:break-all}
-a.btn,button,label.btn{background:#4fd1bf;color:#00201c;border:0;border-radius:999px;padding:10px 18px;font-weight:600;
-text-decoration:none;font-size:15px;cursor:pointer;display:inline-block}
-input[type=file]{display:none}progress{width:100%;accent-color:#4fd1bf}.err{color:#ff8e85}
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;background:#0e1514;color:#e2eae8;font:15px/1.4 system-ui,-apple-system,sans-serif;
+display:flex;flex-direction:column;align-items:center}
+main{width:100%;max-width:500px;padding:40px 20px 24px;flex:1}
+header{display:flex;align-items:center;gap:14px;margin-bottom:28px}
+header img{width:44px;height:44px}
+h1{font-size:22px;margin:0;font-weight:650;word-break:break-word}
+.dim{color:#9dadaa}.faint{color:#667774;font-size:13px}.err{color:#ff8e85}
+.card{background:#162120;border:1px solid #1f2c2a;border-radius:20px;padding:8px 20px 20px}
+.drop{border:2px dashed #2b3d3a;border-radius:16px;padding:44px 20px;text-align:center;margin-top:12px;transition:.15s}
+.drop.over{border-color:#4fd1bf;background:#1a2e2b}
+.drop svg{width:44px;height:44px;color:#4fd1bf;margin-bottom:10px}
+.drop h2{font-size:18px;margin:0 0 4px;font-weight:600}
+.head{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:10px 0 6px}
+.head b{font-size:15px;font-weight:600}
+.link{color:#9dadaa;font:500 14px system-ui,sans-serif;cursor:pointer;background:none;border:0;padding:0}
+.row{display:flex;align-items:center;gap:14px;padding:11px 0}
+.ext,.art{width:48px;height:48px;border-radius:12px;flex:none}
+.ext{background:#1f2e2b;color:#4fd1bf;font:700 11px system-ui,sans-serif;display:flex;align-items:center;
+justify-content:center;text-transform:uppercase}
+.info{flex:1;min-width:0}
+.title{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.x{width:32px;height:32px;border-radius:50%;border:0;background:none;color:#667774;cursor:pointer;flex:none;
+display:flex;align-items:center;justify-content:center}
+.x:hover{background:#1f2e2b;color:#e2eae8}.x svg{width:16px;height:16px}
+.add{display:flex;align-items:center;gap:14px;color:#9dadaa;font-size:14px;padding:10px 0 2px;cursor:pointer}
+.add span{width:48px;text-align:center;color:#4fd1bf;font-size:22px;line-height:1}
+.btn{display:block;width:100%;text-align:center;background:#4fd1bf;color:#00201c;border:0;border-radius:999px;
+padding:13px 22px;font:600 15px system-ui,sans-serif;margin-top:18px;cursor:pointer;text-decoration:none}
+.btn.inline{display:inline-block;width:auto;margin-top:18px}
+.btn.ghost{background:transparent;color:#4fd1bf;box-shadow:inset 0 0 0 1.5px #2f4c47}
+.bar{height:4px;background:#22302e;border-radius:2px;margin-top:7px;overflow:hidden}
+.bar i{display:block;height:100%;width:0;background:#4fd1bf;transition:width .2s}
+.ok{color:#4fd1bf;font-weight:600;font-size:13px;flex:none}
+.icon{width:38px;height:38px;border-radius:50%;background:#1f2e2b;display:flex;align-items:center;justify-content:center;
+color:#4fd1bf;flex:none}
+.icon svg{width:18px;height:18px}
+input[type=file]{display:none}
+footer{padding:20px;text-align:center}
+@media (min-width:700px) and (min-height:700px){main{flex:none;margin:auto 0;padding-top:24px}}
+@media (hover:none){.desk{display:none}}
+[hidden]{display:none!important}
 </style></head><body><main>
-<h1 id="title"></h1><div class="dim" id="sub"></div>
-<div id="share" class="card" hidden></div>
-<div id="upload" class="card">
-<p style="margin-top:0">Send files to <b id="name2"></b></p>
-<label class="btn">Choose files<input id="pick" type="file" multiple></label>
-<div id="up"></div></div>
-<p class="faint">LocalSend NX (unofficial). Files go straight to the Switch over your local network.</p>
-</main><script>
+<header><img src="/logo.png" alt="" onerror="this.remove()"><div><h1 id="alias"></h1><div class="dim" id="sub"></div></div></header>
+<section class="card" id="ready">
+<label class="drop" id="drop">
+<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 16V4M7 9l5-5 5 5"/><path d="M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"/></svg>
+<h2 id="to"></h2><div class="dim desk">Drop files here, or</div>
+<span class="btn inline">Choose files</span><input id="pick" type="file" multiple></label>
+</section>
+<section class="card" id="review" hidden>
+<div class="head"><b id="count"></b><button class="link" id="clear">Clear all</button></div>
+<div id="files"></div>
+<label class="add"><span>+</span>Add more<input id="more" type="file" multiple></label>
+<button class="btn" id="send">Send</button>
+</section>
+<section class="card" id="sending" hidden>
+<div class="head"><b id="status"></b><span class="faint" id="amount"></span></div>
+<div id="progress"></div>
+<button class="btn ghost" id="cancel">Cancel</button>
+<button class="btn" id="again" hidden>Send more</button>
+</section>
+<section class="card" id="share" hidden></section>
+</main>
+<footer class="faint">LocalSend NX · files go straight to the Switch over your Wi‑Fi</footer>
+<script>
 const S = __STATE__;
 const $ = id => document.getElementById(id);
-$('title').textContent = S.alias; $('name2').textContent = S.alias;
+const X = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>';
+const DOWN = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v12M7 11l5 5 5-5M5 20h14"/></svg>';
+let list = [], pin = '', xhrs = [], session = null, sending = false, stopped = false;
+$('alias').textContent = S.alias;
 $('sub').textContent = S.share ? 'is sharing files with you' : 'LocalSend NX on Nintendo Switch';
+$('to').textContent = 'Send files to ' + S.alias;
 function size(n){const u=['B','KB','MB','GB'];let i=0;while(n>=1024&&i<3){n/=1024;i++}return (i?n.toFixed(1):n)+' '+u[i]}
-async function share(){
-  const box=$('share'); box.hidden=false; box.innerHTML='<span class="dim">Waiting for '+S.alias.replace(/</g,'&lt;')+' to allow this download...</span>';
-  try{
-    const r=await fetch('/api/localsend/v2/prepare-download',{method:'POST'});
-    const v=await r.json();
-    if(!r.ok){box.innerHTML='<span class="err"></span>';box.firstChild.textContent=v.message||('Error '+r.status);return}
-    box.innerHTML='';
-    for(const f of Object.values(v.files)){
-      const row=document.createElement('div');row.className='row';
-      const n=document.createElement('div');n.className='name';n.textContent=f.fileName;
-      const s=document.createElement('span');s.className='faint';s.textContent=size(f.size);
-      const a=document.createElement('a');a.className='btn';a.textContent='Download';
-      a.href='/api/localsend/v2/download?sessionId='+encodeURIComponent(v.sessionId)+'&fileId='+encodeURIComponent(f.id);
-      a.download=f.fileName.split('/').pop();row.append(n,s,a);box.append(row);
-    }
-  }catch(e){box.innerHTML='<span class="err">Connection lost</span>'}
-}
 function uid(){return Math.random().toString(36).slice(2)+Date.now().toString(36)}
-function put(url,file,bar){return new Promise((ok,no)=>{const x=new XMLHttpRequest();x.open('POST',url);
-  x.upload.onprogress=e=>{bar.value=e.loaded/Math.max(1,e.total)};x.onload=()=>x.status<300?ok():no(new Error('Error '+x.status));
-  x.onerror=()=>no(new Error('Connection lost'));x.send(file)})}
+function el(tag,cls,text){const e=document.createElement(tag);if(cls)e.className=cls;if(text!=null)e.textContent=text;return e}
+function badge(name){const m=/\.([a-z0-9]{1,4})$/i.exec(name);return el('div','ext',m?m[1]:'file')}
+function show(id){for(const v of ['ready','review','sending','share'])$(v).hidden=v!==id}
+function add(files){
+  for(const f of files)if(!list.some(x=>x.file.name===f.name&&x.file.size===f.size))list.push({file:f,id:uid()});
+  render();
+}
+function render(){
+  if(S.share)return;
+  if(!list.length){show('ready');return}
+  show('review');
+  const total=list.reduce((n,x)=>n+x.file.size,0);
+  $('count').innerHTML='';$('count').append(list.length+(list.length==1?' file ':' files '),el('span','faint','· '+size(total)));
+  const box=$('files');box.innerHTML='';
+  list.forEach((x,i)=>{
+    const row=el('div','row'),info=el('div','info'),rm=el('button','x');
+    info.append(el('div','title',x.file.name),el('div','faint',size(x.file.size)));
+    rm.innerHTML=X;rm.title='Remove';rm.onclick=()=>{list.splice(i,1);render()};
+    row.append(badge(x.file.name),info,rm);box.append(row);
+  });
+  $('send').textContent=list.length==1?'Send':'Send '+list.length+' files';
+}
+$('pick').onchange=$('more').onchange=e=>{add([...e.target.files]);e.target.value=''};
+$('clear').onclick=()=>{list=[];render()};
+addEventListener('dragover',e=>{e.preventDefault();if(!sending&&!S.share)$('drop').classList.add('over')});
+addEventListener('dragleave',e=>{if(!e.relatedTarget)$('drop').classList.remove('over')});
+addEventListener('drop',e=>{e.preventDefault();$('drop').classList.remove('over');if(!sending&&!S.share&&e.dataTransfer.files.length)add([...e.dataTransfer.files])});
+
+function put(url,x,update){return new Promise((ok,no)=>{const r=new XMLHttpRequest();xhrs.push(r);r.open('POST',url);
+  r.upload.onprogress=e=>update(e.loaded);r.onload=()=>r.status<300?ok():no(new Error('Error '+r.status));
+  r.onerror=()=>no(new Error('Connection lost'));r.onabort=()=>no(new Error('Canceled'));r.send(x.file)})}
 // A package starts with a list of the files inside it. Packages with a ticket are named after their title id in it;
 // packages without one can be read by the Switch right away, so their small parts go first to show their name and icon.
 async function readPackage(f){
@@ -98,26 +161,85 @@ async function peek(list,pin){
     }catch(e){return}
   }
 }
-async function upload(list,pin){
-  const out=$('up');out.innerHTML='<p class="dim">Waiting for '+S.alias.replace(/</g,'&lt;')+' to accept...</p>';
-  await peek(list,pin);
+function status(text,amount){$('status').textContent=text;$('amount').textContent=amount||''}
+async function send(){
+  sending=true;stopped=false;session=null;xhrs=[];
+  const items=list.slice();
+  show('sending');$('cancel').hidden=false;$('again').hidden=true;
+  const box=$('progress');box.innerHTML='';
+  for(const x of items){
+    const row=el('div','row'),info=el('div','info');x.bar=el('i');const bar=el('div','bar');bar.append(x.bar);
+    x.note=el('div','faint','Waiting');x.state=el('span','faint',size(x.file.size));
+    info.append(el('div','title',x.file.name),x.note);row.append(badge(x.file.name),info,x.state);box.append(row);x.barBox=bar;
+  }
+  status('Waiting for '+S.alias+' to accept…');
+  await peek(items.map(x=>x.file),pin);
+  if(stopped)return;
   const files={},byId={};
-  for(const f of list){const id=uid();byId[id]=f;files[id]={id,fileName:f.name,size:f.size,fileType:f.type||'application/octet-stream'}}
+  for(const x of items){byId[x.id]=x;files[x.id]={id:x.id,fileName:x.file.name,size:x.file.size,fileType:x.file.type||'application/octet-stream'}}
   const info={alias:'Web browser',version:'2.1',deviceModel:navigator.platform||'Browser',deviceType:'web',fingerprint:uid(),port:0,protocol:location.protocol==='https:'?'https':'http',download:false};
-  const q=pin?'?pin='+encodeURIComponent(pin):'';
-  const r=await fetch('/api/localsend/v2/prepare-upload'+q,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({info,files})});
-  if(r.status===401){const p=prompt('PIN');if(p)return upload(list,p);out.textContent='';return}
-  if(!r.ok){let m='Error '+r.status;try{m=(await r.json()).message||m}catch(e){}out.innerHTML='<p class="err"></p>';out.firstChild.textContent=r.status===403?'Declined':m;return}
-  const v=await r.json();out.innerHTML='';
+  let r;
+  try{r=await fetch('/api/localsend/v2/prepare-upload'+(pin?'?pin='+encodeURIComponent(pin):''),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({info,files})})}
+  catch(e){return finish('Connection lost',true)}
+  if(stopped)return;
+  if(r.status===401){const p=prompt('PIN');if(p){pin=p;return send()}return finish('PIN required',true)}
+  if(!r.ok){let m='Error '+r.status;try{m=(await r.json()).message||m}catch(e){}return finish(r.status===403?'Declined':m,true)}
+  const v=await r.json();session=v.sessionId;
+  const total=items.reduce((n,x)=>n+x.file.size,0);let done=0,failed=0,i=0;
   for(const [id,token] of Object.entries(v.files)){
-    const row=document.createElement('div');row.className='row';const n=document.createElement('div');n.className='name';
-    n.textContent=byId[id].name;const bar=document.createElement('progress');bar.value=0;bar.max=1;n.append(bar);row.append(n);out.append(row);
-    try{await put('/api/localsend/v2/upload?sessionId='+encodeURIComponent(v.sessionId)+'&fileId='+encodeURIComponent(id)+'&token='+encodeURIComponent(token),byId[id],bar);
-      n.firstChild.textContent=byId[id].name+' \u2713'}catch(e){n.append(' '+e.message)}
+    const x=byId[id];if(!x||stopped)continue;i++;
+    status('Sending '+i+' of '+items.length,size(done)+' of '+size(total));
+    x.note.replaceWith(x.barBox);x.state.textContent='0%';
+    try{
+      await put('/api/localsend/v2/upload?sessionId='+encodeURIComponent(session)+'&fileId='+encodeURIComponent(id)+'&token='+encodeURIComponent(token),x,n=>{
+        const p=n/Math.max(1,x.file.size);x.bar.style.width=(p*100).toFixed(1)+'%';x.state.textContent=Math.floor(p*100)+'%';
+        $('amount').textContent=size(done+n)+' of '+size(total);
+      });
+      x.barBox.replaceWith(el('div','faint',size(x.file.size)));x.state.className='ok';x.state.textContent='Sent ✓';
+    }catch(e){if(stopped)return;failed++;x.barBox.replaceWith(el('div','faint err',e.message));x.state.textContent=''}
+    done+=x.file.size;
+  }
+  for(const x of items)if(!v.files[x.id]){x.note.textContent='Not accepted';x.state.textContent=''}
+  finish(failed?failed+' of '+items.length+' failed':'Sent ✓',false);
+}
+function finish(text,error){
+  sending=false;status(text);$('status').className=error?'err':'';
+  $('cancel').hidden=true;$('again').hidden=false;$('again').textContent=error?'Back':'Send more';
+  if(!error)list=[];
+}
+$('send').onclick=send;
+$('again').onclick=()=>{$('status').className='';render()};
+$('cancel').onclick=()=>{
+  stopped=true;for(const r of xhrs)r.abort();
+  if(session)fetch('/api/localsend/v2/cancel?sessionId='+encodeURIComponent(session),{method:'POST'}).catch(()=>{});
+  finish('Canceled',true);
+};
+
+async function share(){
+  const box=$('share');show('share');box.innerHTML='';
+  const wait=el('div','dim','Waiting for '+S.alias+' to allow this download…');wait.style.padding='16px 0 4px';box.append(wait);
+  let r,v;
+  try{r=await fetch('/api/localsend/v2/prepare-download',{method:'POST'});v=await r.json()}
+  catch(e){wait.className='err';wait.textContent='Connection lost';return}
+  if(!r.ok){wait.className='err';wait.textContent=v.message||('Error '+r.status);return}
+  const files=Object.values(v.files),total=files.reduce((n,f)=>n+f.size,0);
+  box.innerHTML='';const head=el('div','head'),b=el('b',null,files.length+(files.length==1?' file':' files'));
+  head.append(b,el('span','faint',size(total)));box.append(head);
+  const links=[];
+  for(const f of files){
+    const row=el('div','row'),info=el('div','info'),a=el('a','icon');
+    info.append(el('div','title',f.fileName.split('/').pop()),el('div','faint',size(f.size)));
+    a.innerHTML=DOWN;a.title='Download';
+    a.href='/api/localsend/v2/download?sessionId='+encodeURIComponent(v.sessionId)+'&fileId='+encodeURIComponent(f.id);
+    a.download=f.fileName.split('/').pop();links.push(a);row.append(badge(f.fileName),info,a);box.append(row);
+  }
+  if(files.length>1){
+    const all=el('button','btn','Download all');
+    all.onclick=async()=>{for(const a of links){a.click();await new Promise(ok=>setTimeout(ok,600))}};
+    box.append(all);
   }
 }
-$('pick').onchange=e=>{if(e.target.files.length)upload([...e.target.files]);e.target.value=''};
-if(S.share)share();
+if(S.share)share();else render();
 </script></body></html>
 )HTML";
 
@@ -189,6 +311,25 @@ void Core::handleWebPage(net::Stream& s, bool& keepAlive) {
     std::string page = kWebPage;
     page.replace(page.find("__STATE__"), 9, safe);
     http::writeResponse(s, 200, page, "text/html; charset=utf-8", keepAlive);
+}
+
+void Core::setAssetDir(const std::string& dir) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    assetDir_ = dir;
+}
+
+void Core::handleLogo(net::Stream& s, bool& keepAlive) {
+    std::string dir;
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        dir = assetDir_;
+    }
+    std::string png;
+    if (dir.empty() || !util::readFile(util::joinPath(dir, "logo.png"), png)) {
+        http::writeJsonError(s, 404, "Not found", keepAlive);
+        return;
+    }
+    http::writeResponse(s, 200, png, "image/png", keepAlive);
 }
 
 void Core::handlePrepareDownload(net::Stream& s, http::BodyReader& body, const http::Request& req, const std::string& ip,

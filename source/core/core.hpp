@@ -193,6 +193,8 @@ public:
     void decideVisitor(const std::string& ip, bool allow);
     // Address to open in a browser, for both sharing and receiving from a browser.
     std::string webAddress() const;
+    // Where the browser page's images are read from.
+    void setAssetDir(const std::string& dir);
 
     // What the browser page found out about a package before sending it.
     bool packagePeek(const std::string& ip, const std::string& name, uint64_t size, nsp::PackageInfo& out) const;
@@ -234,6 +236,7 @@ private:
     void handleUpload(net::Stream& s, http::BodyReader& body, const http::Request& req, const std::string& ip, bool& keepAlive);
     void handleCancel(const http::Request& req);
     void handleWebPage(net::Stream& s, bool& keepAlive);
+    void handleLogo(net::Stream& s, bool& keepAlive);
     void handlePeek(net::Stream& s, http::BodyReader& body, const http::Request& req, const std::string& ip, bool& keepAlive);
     void handlePrepareDownload(net::Stream& s, http::BodyReader& body, const http::Request& req, const std::string& ip, bool& keepAlive);
     void handleDownload(net::Stream& s, const http::Request& req, const std::string& ip, bool& keepAlive);
@@ -294,6 +297,7 @@ private:
     // Content is decrypted one piece at a time.
     std::mutex peekMutex_;
     Share share_;
+    std::string assetDir_;
     std::deque<ReceivedMessage> messages_;
     std::deque<std::string> notices_;
 

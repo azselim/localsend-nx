@@ -78,6 +78,7 @@ bool App::loadAssets(const std::string& dir) {
                                              util::joinPath(plat::dataDir(), "update"));
     titles_ = std::make_unique<ls::TitleLookup>(util::joinPath(dir, "cacert.pem"), util::joinPath(plat::dataDir(), "titles"));
     if (!logo_.loadPng(util::joinPath(dir, "logo.png"))) return false;
+    core_.setAssetDir(dir);
     // The official app tints the logo with its accent color in dark mode.
     uint32_t tint = uint32_t(theme::primary.r) | uint32_t(theme::primary.g) << 8 | uint32_t(theme::primary.b) << 16;
     for (uint32_t& p : logo_.px) p = (p & 0xFF000000u) | tint;

@@ -4,7 +4,7 @@
 //   localsend-cli send <ip> <port> <http|https> <fingerprint|-> <file-or-text>...
 //
 // Environment: LSNX_DATA (data directory), LSNX_PORT, LSNX_ALIAS, LSNX_QUICKSAVE=1|fav, LSNX_PIN,
-// LSNX_ENCRYPT=1, LSNX_HIDDEN=1, LSNX_MCAST, LSNX_FAVORITE, LSNX_SUBFOLDER.
+// LSNX_ENCRYPT=1, LSNX_HIDDEN=1, LSNX_MCAST, LSNX_FAVORITE, LSNX_SUBFOLDER, LSNX_ASSETS (romfs, for the web page).
 
 #include <csignal>
 #include <cstdio>
@@ -85,6 +85,7 @@ int main(int argc, char** argv) {
         s.pin = v;
     }
     core.applySettings(s);
+    if (const char* v = getenv("LSNX_ASSETS")) core.setAssetDir(v);
     printf("alias=%s fingerprint=%s port=%u\n", s.alias.c_str(), core.self().fingerprint.c_str(), unsigned(s.port));
     fflush(stdout);
 

@@ -180,6 +180,9 @@ void Core::handleRequest(net::Stream& s, http::BodyReader& body, const http::Req
     } else if ((path == "/" || path == "/index.html") && req.method == "GET") {
         body.drain();
         handleWebPage(s, keepAlive);
+    } else if (path == "/logo.png" && req.method == "GET") {
+        body.drain();
+        handleLogo(s, keepAlive);
     } else if (path == kApiPrepareDownload && req.method == "POST") {
         handlePrepareDownload(s, body, req, ip, keepAlive);
     } else if (path == kApiDownload && req.method == "GET") {
