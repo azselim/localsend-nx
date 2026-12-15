@@ -173,7 +173,7 @@ void App::refreshSnapshots() {
             pollTitleLookups();
             for (int i = 0; i < 2; i++) storageFreeKnown_[i] = installer->freeSpace(nsp::Storage(i), storageFree_[i]);
         }
-        requestButton_ = packageChoiceHasDecline() ? 2 : 1;
+        requestButton_ = packageRequest() && packageChoiceHasDecline() ? 2 : 1;
     }
 }
 
@@ -869,6 +869,7 @@ bool App::packageChoiceHasDecline() const {
 
 // Quick save accepts the request itself, so only the package question is left.
 bool App::packageRequest() const {
+    if (incoming_.packageChoice != ls::PackageChoice::Ask) return false;
     return requestPackages() > 0 && (packageChoiceHasDecline() || requestStage_ == 1 || incoming_.autoAccepted);
 }
 
@@ -887,7 +888,7 @@ void App::requestActivate() {
     }
     if (requestButton_ == 0) {
         core_.decideIncoming(false);
-    } else if (requestPackages() > 0) {
+    } else if (requestPackages() > 0 && incoming_.packageChoice == ls::PackageChoice::Ask) {
         requestStage_ = 1;
         requestButton_ = 1;
         requestOnStorage_ = false;

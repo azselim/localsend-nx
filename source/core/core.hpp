@@ -62,6 +62,9 @@ TransferTotals totals(const std::vector<TransferFile>& files);
 
 enum class IncomingState { Idle, Pending, Receiving, Finished, Canceled, Failed };
 
+// What the sender asked to happen to packages; the browser page lets them choose.
+enum class PackageChoice { Ask, Save, InstallSdCard, InstallSystem };
+
 struct Incoming {
     IncomingState state = IncomingState::Idle;
     DeviceInfo sender;
@@ -73,6 +76,7 @@ struct Incoming {
     uint64_t finishedMs = 0;
     std::string message;
     bool autoAccepted = false;
+    PackageChoice packageChoice = PackageChoice::Ask;
     nsp::Storage installStorage = nsp::Storage::SdCard;
     uint64_t revision = 0;
 };
@@ -170,7 +174,8 @@ public:
     bool popNotice(std::string& out);
 
     Incoming incoming() const;
-    // With installPackages, .nsp files are installed to `storage` as they arrive instead of being saved.
+    // With installPackages, .nsp files are installed to `storage` as they arrive instead of being saved. A choice the
+    // sender made (Incoming::packageChoice) takes precedence.
     void decideIncoming(bool accept, bool installPackages = false, nsp::Storage storage = nsp::Storage::SdCard);
     void setPackageInstaller(nsp::Installer* installer);
     void cancelIncoming();

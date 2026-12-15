@@ -449,7 +449,17 @@ void App::renderSettingsTab(Canvas& c) {
 
 void App::renderIncomingRequest(Canvas& c) {
     renderScrim(c);
-    int w = 660, h = 470, x = (kScreenW - w) / 2, y = (kContentH - h) / 2 + 8;
+    // The browser page asks where packages go, so the answer is shown here instead of asked afterwards.
+    std::string destination;
+    if (requestPackages() > 0) {
+        switch (incoming_.packageChoice) {
+            case ls::PackageChoice::Ask: break;
+            case ls::PackageChoice::Save: destination = tr("Games are saved as files"); break;
+            case ls::PackageChoice::InstallSdCard: destination = tr("Games install to the SD card"); break;
+            case ls::PackageChoice::InstallSystem: destination = tr("Games install to system memory"); break;
+        }
+    }
+    int w = 660, h = destination.empty() ? 470 : 510, x = (kScreenW - w) / 2, y = (kContentH - h) / 2 + 8;
     c.fillRoundRect(x, y, w, h, 28, theme::surface);
     int cx = x + w / 2;
     c.fillCircle(float(cx), float(y + 64), 38, theme::primaryContainer);
@@ -467,8 +477,10 @@ void App::renderIncomingRequest(Canvas& c) {
     size_t shown = incoming_.files.size() > 4 ? 3 : incoming_.files.size();
     for (size_t i = 0; i < shown; i++) {
         const auto& f = incoming_.files[i];
-        drawIcon(c, fileIcon(f.dto.fileType), float(x + 56), float(ly + 14), 24, theme::textDim);
-        font_.draw(c, x + 80, ly, f.dto.fileName, 19, theme::text, false, w - 240);
+        const PackagePreview* p = nsp::isPackageName(f.dto.fileName) ? preview(f.dto.fileName) : nullptr;
+        bool titled = p && !p->info.title.empty();
+        drawIcon(c, titled ? Icon::Install : fileIcon(f.dto.fileType), float(x + 56), float(ly + 14), 24, theme::textDim);
+        font_.draw(c, x + 80, ly, titled ? p->info.title : f.dto.fileName, 19, theme::text, false, w - 240);
         font_.drawRight(c, x + w - 48, ly, util::formatSize(f.dto.size), 19, theme::textDim);
         ly += 30;
     }
@@ -477,6 +489,10 @@ void App::renderIncomingRequest(Canvas& c) {
     }
 
     int bw = 220, bh = 58, by = y + h - bh - 28;
+    if (!destination.empty()) {
+        drawIcon(c, Icon::Install, float(cx - font_.measure(destination, 19) / 2 - 18), float(by - 40 + font_.lineHeight(19) / 2), 22, theme::primary);
+        font_.drawCentered(c, cx + 12, by - 40, destination, 19, theme::textDim);
+    }
     int declineX = cx - bw - 12, acceptX = cx + 12;
     c.fillRoundRect(declineX, by, bw, bh, 29, theme::surfaceHigh);
     font_.drawCentered(c, declineX + bw / 2, by + bh / 2 - font_.lineHeight(22) / 2, tr("Decline"), 22, theme::text);

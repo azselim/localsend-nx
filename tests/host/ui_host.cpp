@@ -658,6 +658,48 @@ int main(int argc, char** argv) {
         frame(app);
     }
 
+    // The browser page already chose where games install, so the Switch only asks Accept or Decline.
+    {
+        json::Value payload = json::Value::object();
+        json::Value info = senderInfo();
+        info.set("alias", "Web browser");
+        info.set("deviceType", "web");
+        info.set("deviceModel", "MacIntel");
+        payload.set("info", info);
+        json::Value files = json::Value::object();
+        const char* names[] = {"Mario Kart 8 Deluxe [0100152000022800][v1966080].nsp", "notes.txt"};
+        uint64_t sizes[] = {1992294ull, 4096ull};
+        for (int i = 0; i < 2; i++) {
+            json::Value f = json::Value::object();
+            f.set("id", util::format("b%d", i));
+            f.set("fileName", names[i]);
+            f.set("size", (unsigned long long)sizes[i]);
+            f.set("fileType", i ? "text/plain" : "application/octet-stream");
+            files.set(util::format("b%d", i), f);
+        }
+        payload.set("files", files);
+        std::thread t([&] {
+            http::ClientRequest req;
+            req.host = "127.0.0.1";
+            req.port = 53340;
+            req.target = std::string(ls::kApiPrepareUpload) + "?install=sd";
+            req.body = payload.dump();
+            req.contentType = "application/json";
+            req.responseTimeoutMs = -1;
+            http::send(req);
+        });
+        for (int i = 0; i < 100 && core.incoming().state != ls::IncomingState::Pending; i++) plat::sleepMs(20);
+        for (int i = 0; i < 30; i++) {
+            plat::sleepMs(100);
+            frame(app);
+        }
+        printf("browser chose the storage: %s\n", core.incoming().packageChoice == ls::PackageChoice::InstallSdCard ? "ok" : "FAILED");
+        savePng(outDir + "/22-browser-chose-storage.png");
+        press(app, ui::BtnB);
+        t.join();
+        frame(app);
+    }
+
     // Incoming file request, then a slow upload to capture progress.
     std::atomic<bool> uploadStop{false};
     std::thread sender([&] {

@@ -236,6 +236,12 @@ void Core::handlePrepareUpload(net::Stream& s, http::BodyReader& body, const htt
         files.push_back(std::move(f));
     }
 
+    PackageChoice choice = PackageChoice::Ask;
+    std::string wanted = req.param("install");
+    if (wanted == "save") choice = PackageChoice::Save;
+    else if (wanted == "sd") choice = PackageChoice::InstallSdCard;
+    else if (wanted == "system") choice = PackageChoice::InstallSystem;
+
     Settings st = settings();
     if (st.requirePin && !st.pin.empty()) {
         std::string pin = req.param("pin");
@@ -301,13 +307,16 @@ void Core::handlePrepareUpload(net::Stream& s, http::BodyReader& body, const htt
         in.files = std::move(files);
         in.autoAccepted = autoAccept;
         in.revision = incoming_.revision + 1;
-        // Quick save still asks whether game packages are installed or saved.
+        // Quick save still asks whether game packages are installed or saved, unless the sender chose.
         bool packages = installer_ && std::any_of(in.files.begin(), in.files.end(), [](const TransferFile& f) {
                             return nsp::isPackageName(f.dto.fileName);
                         });
+        if (!packages) choice = PackageChoice::Ask;
+        in.packageChoice = choice;
         incoming_ = std::move(in);
-        decision_ = autoAccept && !packages ? 1 : 0;
-        installChoice_ = false;
+        decision_ = autoAccept && (!packages || choice != PackageChoice::Ask) ? 1 : 0;
+        installChoice_ = choice == PackageChoice::InstallSdCard || choice == PackageChoice::InstallSystem;
+        if (installChoice_) storageChoice_ = choice == PackageChoice::InstallSdCard ? nsp::Storage::SdCard : nsp::Storage::System;
         revision = incoming_.revision;
     }
     log("Incoming request from %s (%s)", sender.alias.c_str(), ip.c_str());
@@ -644,6 +653,13 @@ void Core::decideIncoming(bool accept, bool installPackages, nsp::Storage storag
     decision_ = accept ? 1 : -1;
     installChoice_ = accept && installPackages;
     storageChoice_ = storage;
+    // The sender's choice stands; the user only accepts or declines.
+    switch (incoming_.packageChoice) {
+        case PackageChoice::Ask: break;
+        case PackageChoice::Save: installChoice_ = false; break;
+        case PackageChoice::InstallSdCard: installChoice_ = accept; storageChoice_ = nsp::Storage::SdCard; break;
+        case PackageChoice::InstallSystem: installChoice_ = accept; storageChoice_ = nsp::Storage::System; break;
+    }
 }
 
 void Core::setPackageInstaller(nsp::Installer* installer) {

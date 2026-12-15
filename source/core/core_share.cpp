@@ -54,6 +54,15 @@ padding:13px 22px;font:600 15px system-ui,sans-serif;margin-top:18px;cursor:poin
 color:#4fd1bf;flex:none}
 .icon svg{width:18px;height:18px}
 input[type=file]{display:none}
+.where{border-top:1px solid #1f2c2a;margin-top:10px;padding-top:16px}
+.where .faint{margin-bottom:8px}
+.seg{display:flex;background:#0f1817;border-radius:14px;padding:4px;gap:4px}
+.seg button{flex:1;border:0;border-radius:11px;background:none;color:#9dadaa;padding:10px 8px;cursor:pointer;
+font:600 14px system-ui,sans-serif}
+.seg button small{display:block;font-weight:400;font-size:12px;color:#667774;margin-top:2px}
+.seg button.on{background:#24403b;color:#e2eae8}.seg button.on small{color:#9dadaa}
+.seg button small.err{color:#ff8e85}
+.where .link{margin-top:12px;font-size:13px}
 footer{padding:20px;text-align:center}
 @media (min-width:700px) and (min-height:700px){main{flex:none;margin:auto 0;padding-top:24px}}
 @media (hover:none){.desk{display:none}}
@@ -70,6 +79,11 @@ footer{padding:20px;text-align:center}
 <div class="head"><b id="count"></b><button class="link" id="clear">Clear all</button></div>
 <div id="files"></div>
 <label class="add"><span>+</span>Add more<input id="more" type="file" multiple></label>
+<div class="where" id="where" hidden>
+<div class="faint" id="whereLabel">Install games to</div>
+<div class="seg" id="seg"><button data-v="sd">SD card<small></small></button><button data-v="system">System memory<small></small></button></div>
+<button class="link" id="mode"></button>
+</div>
 <button class="btn" id="send">Send</button>
 </section>
 <section class="card" id="sending" hidden>
@@ -87,6 +101,8 @@ const $ = id => document.getElementById(id);
 const X = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>';
 const DOWN = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v12M7 11l5 5 5-5M5 20h14"/></svg>';
 let list = [], pin = '', xhrs = [], session = null, sending = false, stopped = false;
+let target = localStorage.getItem('lsnx-install') || 'sd';
+if (!['sd','system','save'].includes(target)) target = 'sd';
 $('alias').textContent = S.alias;
 $('sub').textContent = S.share ? 'is sharing files with you' : 'LocalSend NX on Nintendo Switch';
 $('to').textContent = 'Send files to ' + S.alias;
@@ -112,8 +128,25 @@ function render(){
     rm.innerHTML=X;rm.title='Remove';rm.onclick=()=>{list.splice(i,1);render()};
     row.append(thumb(x),info,rm);box.append(row);
   });
-  $('send').textContent=list.length==1?'Send':'Send '+list.length+' files';
+  const games=list.filter(x=>isPackage(x.file.name));
+  $('where').hidden=!S.install||!games.length;
+  if(S.install&&games.length){
+    const bytes=games.reduce((n,x)=>n+x.file.size,0);
+    $('seg').hidden=target==='save';
+    $('whereLabel').textContent=target==='save'?(games.length==1?'The game is saved as a file.':'Games are saved as files.'):'Install games to';
+    $('mode').textContent=target==='save'?'Install instead':'Send games as files instead';
+    for(const b of $('seg').children){
+      const free=S.install[b.dataset.v],small=b.querySelector('small');
+      b.classList.toggle('on',b.dataset.v===target);
+      small.textContent=free>=0?size(free)+' free':'';small.classList.toggle('err',free>=0&&free<bytes);
+    }
+  }
+  const install=S.install&&games.length&&target!=='save';
+  $('send').textContent=install?'Send and install':list.length==1?'Send':'Send '+list.length+' files';
 }
+function choose(v){target=v;localStorage.setItem('lsnx-install',v);if(v!=='save')localStorage.setItem('lsnx-storage',v);render()}
+for(const b of $('seg').children)b.onclick=()=>choose(b.dataset.v);
+$('mode').onclick=()=>choose(target==='save'?(localStorage.getItem('lsnx-storage')||'sd'):'save');
 $('pick').onchange=$('more').onchange=e=>{add([...e.target.files]);e.target.value=''};
 $('clear').onclick=()=>{list=[];render()};
 addEventListener('dragover',e=>{e.preventDefault();if(!sending&&!S.share)$('drop').classList.add('over')});
@@ -204,7 +237,10 @@ async function send(){
   for(const x of items){byId[x.id]=x;files[x.id]={id:x.id,fileName:x.file.name,size:x.file.size,fileType:x.file.type||'application/octet-stream'}}
   const info={alias:'Web browser',version:'2.1',deviceModel:navigator.platform||'Browser',deviceType:'web',fingerprint:uid(),port:0,protocol:location.protocol==='https:'?'https':'http',download:false};
   let r;
-  try{r=await fetch('/api/localsend/v2/prepare-upload'+(pin?'?pin='+encodeURIComponent(pin):''),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({info,files})})}
+  const q=new URLSearchParams();if(pin)q.set('pin',pin);
+  const installing=S.install&&items.some(x=>isPackage(x.file.name))&&target!=='save';
+  if(S.install)q.set('install',target);
+  try{r=await fetch('/api/localsend/v2/prepare-upload?'+q,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({info,files})})}
   catch(e){return finish('Connection lost',true)}
   if(stopped)return;
   if(r.status===401){const p=prompt('PIN');if(p){pin=p;return send()}return finish('PIN required',true)}
@@ -220,12 +256,13 @@ async function send(){
         const p=n/Math.max(1,x.file.size);x.bar.style.width=(p*100).toFixed(1)+'%';x.state.textContent=Math.floor(p*100)+'%';
         $('amount').textContent=size(done+n)+' of '+size(total);
       });
-      x.barBox.replaceWith(el('div','faint',details(x)));x.state.className='ok';x.state.textContent='Sent ✓';
+      x.barBox.replaceWith(el('div','faint',details(x)));x.state.className='ok';
+      x.state.textContent=installing&&isPackage(x.file.name)?'Installed ✓':'Sent ✓';
     }catch(e){if(stopped)return;failed++;x.barBox.replaceWith(el('div','faint err',e.message));x.state.textContent=''}
     done+=x.file.size;
   }
   for(const x of items)if(!v.files[x.id]){x.note.textContent='Not accepted';x.state.textContent=''}
-  finish(failed?failed+' of '+items.length+' failed':'Sent ✓',false);
+  finish(failed?failed+' of '+items.length+' failed':installing?'Done ✓':'Sent ✓',false);
 }
 function finish(text,error){
   sending=false;status(text);$('status').className=error?'err':'';
@@ -321,10 +358,20 @@ std::string Core::webAddress() const {
 
 void Core::handleWebPage(net::Stream& s, bool& keepAlive) {
     json::Value state = json::Value::object();
+    nsp::Installer* installer;
     {
         std::lock_guard<std::mutex> lock(mutex_);
         state.set("alias", settings_.alias);
         state.set("share", share_.active);
+        installer = installer_;
+    }
+    if (installer) {
+        // Free space of each place games can be installed to; -1 when unknown.
+        json::Value install = json::Value::object();
+        uint64_t free = 0;
+        install.set("sd", installer->freeSpace(nsp::Storage::SdCard, free) ? json::Value(double(free)) : json::Value(-1));
+        install.set("system", installer->freeSpace(nsp::Storage::System, free) ? json::Value(double(free)) : json::Value(-1));
+        state.set("install", install);
     }
     std::string js = state.dump();
     // Keeps a "</script>" inside the alias from ending the script.
