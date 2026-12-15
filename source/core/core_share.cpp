@@ -5,6 +5,7 @@
 #include "http.hpp"
 #include "json.hpp"
 #include "net.hpp"
+#include "title_lookup.hpp"
 #include "util.hpp"
 
 namespace ls {
@@ -32,6 +33,7 @@ h1{font-size:22px;margin:0;font-weight:650;word-break:break-word}
 .link{color:#9dadaa;font:500 14px system-ui,sans-serif;cursor:pointer;background:none;border:0;padding:0}
 .row{display:flex;align-items:center;gap:14px;padding:11px 0}
 .ext,.art{width:48px;height:48px;border-radius:12px;flex:none}
+.art{object-fit:cover;background:#1f2e2b}
 .ext{background:#1f2e2b;color:#4fd1bf;font:700 11px system-ui,sans-serif;display:flex;align-items:center;
 justify-content:center;text-transform:uppercase}
 .info{flex:1;min-width:0}
@@ -95,7 +97,7 @@ function badge(name){const m=/\.([a-z0-9]{1,4})$/i.exec(name);return el('div','e
 function show(id){for(const v of ['ready','review','sending','share'])$(v).hidden=v!==id}
 function add(files){
   for(const f of files)if(!list.some(x=>x.file.name===f.name&&x.file.size===f.size))list.push({file:f,id:uid()});
-  render();
+  render();lookUp(list);
 }
 function render(){
   if(S.share)return;
@@ -106,9 +108,9 @@ function render(){
   const box=$('files');box.innerHTML='';
   list.forEach((x,i)=>{
     const row=el('div','row'),info=el('div','info'),rm=el('button','x');
-    info.append(el('div','title',x.file.name),el('div','faint',size(x.file.size)));
+    info.append(el('div','title',label(x)),el('div','faint',details(x)));
     rm.innerHTML=X;rm.title='Remove';rm.onclick=()=>{list.splice(i,1);render()};
-    row.append(badge(x.file.name),info,rm);box.append(row);
+    row.append(thumb(x),info,rm);box.append(row);
   });
   $('send').textContent=list.length==1?'Send':'Send '+list.length+' files';
 }
@@ -143,23 +145,46 @@ async function readPackage(f){
   parts.sort((x,y)=>x.size-y.size);
   return {titleId,parts:ticket?[]:parts.slice(0,4)};
 }
-async function peek(list,pin){
-  const start=Date.now();
-  for(const f of list){
-    if(!/\.ns[pz]$/i.test(f.name))continue;
-    let pk=null;try{pk=await readPackage(f)}catch(e){}
-    if(!pk||(!pk.titleId&&!pk.parts.length))continue;
-    const url='/api/localsend-nx/v1/peek?name='+encodeURIComponent(f.name)+'&size='+f.size+(pk.titleId?'&titleId='+pk.titleId:'')+(pin?'&pin='+encodeURIComponent(pin):'');
-    try{
-      if(!pk.parts.length){if((await fetch(url,{method:'POST'})).status===401)return;continue}
-      for(const p of pk.parts){
-        if(Date.now()-start>15000)return;
-        const r=await fetch(url,{method:'POST',body:f.slice(p.at,p.at+p.size)});
-        if(r.status===401||r.status===404)return;
-        if(r.ok&&(await r.json()).found)break;
-      }
-    }catch(e){return}
+const isPackage=name=>/\.(nsp|nsz|xci)$/i.test(name);
+const KINDS={128:'Game',129:'Update',130:'DLC',132:'DLC update'};
+let lookups=Promise.resolve();
+// Packages are looked up one at a time, as soon as they're added.
+function lookUp(items){
+  for(const x of items){
+    if(!isPackage(x.file.name)||x.looked)continue;
+    x.looked=true;
+    lookups=lookups.then(()=>describe(x)).catch(()=>{});
   }
+  return lookups;
+}
+async function describe(x){
+  if(!list.includes(x)&&!sending)return;
+  const f=x.file;let pk=null;try{if(!/\.xci$/i.test(f.name))pk=await readPackage(f)}catch(e){}
+  const url='/api/localsend-nx/v1/peek?name='+encodeURIComponent(f.name)+'&size='+f.size+(pk&&pk.titleId?'&titleId='+pk.titleId:'')+(pin?'&pin='+encodeURIComponent(pin):'');
+  const start=Date.now();let v=null;
+  for(const p of pk?pk.parts:[]){
+    if(Date.now()-start>15000)break;
+    const r=await fetch(url,{method:'POST',body:f.slice(p.at,p.at+p.size)});
+    if(r.status===401){x.looked=false;return}
+    if(!r.ok)return;
+    v=await r.json();if(v.found)break;
+  }
+  if(!v||!v.found){
+    const r=await fetch(url,{method:'POST'});
+    if(r.status===401){x.looked=false;return}
+    if(!r.ok)return;
+    v=await r.json();
+  }
+  if(v.title||v.icon){x.pkg=v;if(!sending)render()}
+}
+function thumb(x){
+  if(!x.pkg||!x.pkg.icon)return badge(x.file.name);
+  const img=el('img','art');img.alt='';img.src='data:image/jpeg;base64,'+x.pkg.icon;return img;
+}
+function label(x){return x.pkg&&x.pkg.title?x.pkg.title:x.file.name}
+function details(x){
+  const d=[];if(x.pkg){if(KINDS[x.pkg.type])d.push(KINDS[x.pkg.type]);if(x.pkg.version)d.push(x.pkg.version)}
+  d.push(size(x.file.size));return d.join(' · ');
 }
 function status(text,amount){$('status').textContent=text;$('amount').textContent=amount||''}
 async function send(){
@@ -170,10 +195,10 @@ async function send(){
   for(const x of items){
     const row=el('div','row'),info=el('div','info');x.bar=el('i');const bar=el('div','bar');bar.append(x.bar);
     x.note=el('div','faint','Waiting');x.state=el('span','faint',size(x.file.size));
-    info.append(el('div','title',x.file.name),x.note);row.append(badge(x.file.name),info,x.state);box.append(row);x.barBox=bar;
+    info.append(el('div','title',label(x)),x.note);row.append(thumb(x),info,x.state);box.append(row);x.barBox=bar;
   }
   status('Waiting for '+S.alias+' to accept…');
-  await peek(items.map(x=>x.file),pin);
+  await lookUp(items);
   if(stopped)return;
   const files={},byId={};
   for(const x of items){byId[x.id]=x;files[x.id]={id:x.id,fileName:x.file.name,size:x.file.size,fileType:x.file.type||'application/octet-stream'}}
@@ -195,7 +220,7 @@ async function send(){
         const p=n/Math.max(1,x.file.size);x.bar.style.width=(p*100).toFixed(1)+'%';x.state.textContent=Math.floor(p*100)+'%';
         $('amount').textContent=size(done+n)+' of '+size(total);
       });
-      x.barBox.replaceWith(el('div','faint',size(x.file.size)));x.state.className='ok';x.state.textContent='Sent ✓';
+      x.barBox.replaceWith(el('div','faint',details(x)));x.state.className='ok';x.state.textContent='Sent ✓';
     }catch(e){if(stopped)return;failed++;x.barBox.replaceWith(el('div','faint err',e.message));x.state.textContent=''}
     done+=x.file.size;
   }
@@ -474,6 +499,7 @@ void Core::handlePeek(net::Stream& s, http::BodyReader& body, const http::Reques
     if (!found) info = nsp::PackageInfo();
     if (!info.titleId) info.titleId = hint;
     if (found) log("Read the details of %s before it was sent: %s", name.c_str(), info.title.c_str());
+    nsp::PackageInfo stored;
     {
         std::lock_guard<std::mutex> lock(mutex_);
         auto it = std::find_if(peeks_.begin(), peeks_.end(),
@@ -487,10 +513,66 @@ void Core::handlePeek(net::Stream& s, http::BodyReader& body, const http::Reques
         } else if (!it->info.titleId) {
             it->info.titleId = info.titleId;
         }
+        it = std::find_if(peeks_.begin(), peeks_.end(), [&](const Peek& p) { return p.ip == ip && p.name == name && p.size == size; });
+        if (it != peeks_.end()) stored = it->info;
     }
     json::Value reply = json::Value::object();
     reply.set("found", found);
+    if (installer) {
+        // An empty request asks for whatever else is known, which may take an online lookup.
+        nsp::PackageInfo d = describePackage(installer, name, stored, nca.empty());
+        if (!d.title.empty()) reply.set("title", d.title);
+        if (!d.types.empty()) reply.set("type", int(d.types[0]));
+        if (!d.displayVersion.empty()) reply.set("version", d.displayVersion);
+        if (!d.icon.empty()) reply.set("icon", util::base64(d.icon));
+    }
     http::writeResponse(s, 200, reply.dump(), "application/json", keepAlive);
+}
+
+void Core::setTitleLookup(std::shared_ptr<TitleLookup> titles) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    titles_ = std::move(titles);
+}
+
+nsp::PackageInfo Core::describePackage(nsp::Installer* installer, const std::string& name, const nsp::PackageInfo& peeked, bool lookUp) {
+    uint64_t id = 0;
+    bool hasVersion = false;
+    uint32_t version = 0;
+    nsp::parseFileName(name, id, hasVersion, version);
+    bool idInName = id != 0;
+    if (!id) id = peeked.titleId;
+    nsp::PackageInfo d = peeked;
+    // The console knows the titles that are installed; otherwise describe() only has the name.
+    nsp::PackageInfo console = installer->describe(idInName || !id ? name : util::format("[%016llX].nsp", (unsigned long long)id));
+    std::string nameTitle = nsp::titleFromFileName(name);
+    if (!console.installedVersion.empty()) {
+        if (d.title.empty()) d.title = console.title;
+        if (d.icon.empty()) d.icon = console.icon;
+    }
+    std::shared_ptr<TitleLookup> titles;
+    bool online;
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        titles = titles_;
+        online = settings_.lookupTitles;
+    }
+    if (lookUp && id && online && titles && (d.title.empty() || d.icon.empty())) {
+        uint64_t applicationId = nsp::applicationId(nsp::guessType(id), id);
+        uint64_t deadline = plat::nowMs() + 5000;
+        TitleLookup::Title t = titles->get(applicationId);
+        while (t.state == TitleLookup::Title::State::Pending && plat::nowMs() < deadline && !serverStop_) {
+            plat::sleepMs(100);
+            t = titles->get(applicationId);
+        }
+        if (t.state == TitleLookup::Title::State::Found) {
+            if (d.title.empty()) d.title = t.name;
+            if (d.icon.empty()) d.icon = t.icon;
+        }
+    }
+    if (d.title.empty()) d.title = nameTitle;
+    if (d.types.empty() && id) d.types.push_back(nsp::guessType(id));
+    d.titleId = id;
+    return d;
 }
 
 bool Core::packagePeek(const std::string& ip, const std::string& name, uint64_t size, nsp::PackageInfo& out) const {

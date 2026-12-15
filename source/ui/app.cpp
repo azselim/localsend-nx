@@ -76,7 +76,8 @@ bool App::loadAssets(const std::string& dir) {
 #endif
     updater_ = std::make_unique<ls::Updater>("azselim/localsend-nx", "localsend-nx.nro", version, util::joinPath(dir, "cacert.pem"),
                                              util::joinPath(plat::dataDir(), "update"));
-    titles_ = std::make_unique<ls::TitleLookup>(util::joinPath(dir, "cacert.pem"), util::joinPath(plat::dataDir(), "titles"));
+    titles_ = std::make_shared<ls::TitleLookup>(util::joinPath(dir, "cacert.pem"), util::joinPath(plat::dataDir(), "titles"));
+    core_.setTitleLookup(titles_);
     if (!logo_.loadPng(util::joinPath(dir, "logo.png"))) return false;
     core_.setAssetDir(dir);
     // The official app tints the logo with its accent color in dark mode.

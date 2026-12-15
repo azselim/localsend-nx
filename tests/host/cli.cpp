@@ -4,7 +4,8 @@
 //   localsend-cli send <ip> <port> <http|https> <fingerprint|-> <file-or-text>...
 //
 // Environment: LSNX_DATA (data directory), LSNX_PORT, LSNX_ALIAS, LSNX_QUICKSAVE=1|fav, LSNX_PIN,
-// LSNX_ENCRYPT=1, LSNX_HIDDEN=1, LSNX_MCAST, LSNX_FAVORITE, LSNX_SUBFOLDER, LSNX_ASSETS (romfs, for the web page).
+// LSNX_ENCRYPT=1, LSNX_HIDDEN=1, LSNX_MCAST, LSNX_FAVORITE, LSNX_SUBFOLDER, LSNX_ASSETS (romfs, for the web page and
+// online title lookups), LSNX_FAKE_INSTALL=1 (packages are "installed" by counting their bytes).
 
 #include <csignal>
 #include <cstdio>
@@ -13,9 +14,57 @@
 #include <string>
 
 #include "core.hpp"
+#include "title_lookup.hpp"
 #include "util.hpp"
 
 static volatile sig_atomic_t g_quit = 0;
+
+// Stands in for the Switch installer when testing the browser page.
+class FakeInstaller : public nsp::Installer {
+public:
+    bool start(const std::string&, nsp::Storage, bool) override { return false; }
+    nsp::InstallStatus status() const override { return {}; }
+    void cancel() override {}
+    bool freeSpace(nsp::Storage storage, uint64_t& bytes) override {
+        bytes = storage == nsp::Storage::SdCard ? 51900000000ull : 13000000000ull;
+        return true;
+    }
+    // "CONTROL:<title>" reads as the control data of that title.
+    bool peek(const std::string& nca, uint64_t, nsp::PackageInfo& out) override {
+        if (!util::startsWith(nca, "CONTROL:")) return false;
+        out.title = nca.substr(8);
+        out.displayVersion = "1.4.0";
+        out.titleId = 0x0500000000ABC000ull;
+        out.icon = icon;
+        return true;
+    }
+    std::unique_ptr<nsp::PackageStream> stream(const std::string& name, uint64_t size, nsp::Storage storage) override {
+        printf("INSTALL %s to %s\n", name.c_str(), storage == nsp::Storage::SdCard ? "sd" : "system");
+        fflush(stdout);
+        return std::make_unique<Stream>(name, size);
+    }
+    std::string icon;
+
+private:
+    class Stream : public nsp::PackageStream {
+    public:
+        Stream(std::string name, uint64_t size) : name_(std::move(name)), size_(size) {}
+        bool write(const char*, size_t size) override {
+            got_ += size;
+            return true;
+        }
+        bool finish() override {
+            printf("INSTALLED %s %s\n", name_.c_str(), got_ == size_ ? "complete" : "incomplete");
+            fflush(stdout);
+            return got_ == size_;
+        }
+        std::string error() const override { return got_ == size_ ? "" : "incomplete"; }
+
+    private:
+        std::string name_;
+        uint64_t size_, got_ = 0;
+    };
+};
 
 static void onSignal(int) {
     g_quit = 1;
@@ -85,7 +134,13 @@ int main(int argc, char** argv) {
         s.pin = v;
     }
     core.applySettings(s);
-    if (const char* v = getenv("LSNX_ASSETS")) core.setAssetDir(v);
+    FakeInstaller installer;
+    if (const char* v = getenv("LSNX_ASSETS")) {
+        core.setAssetDir(v);
+        core.setTitleLookup(std::make_shared<ls::TitleLookup>(util::joinPath(v, "cacert.pem"), util::joinPath(s.saveDir, "../titles")));
+        util::readFile("assets/icon.jpg", installer.icon);
+    }
+    if (getenv("LSNX_FAKE_INSTALL")) core.setPackageInstaller(&installer);
     printf("alias=%s fingerprint=%s port=%u\n", s.alias.c_str(), core.self().fingerprint.c_str(), unsigned(s.port));
     fflush(stdout);
 
@@ -145,7 +200,7 @@ int main(int argc, char** argv) {
                            f.error.c_str());
                 }
                 if (in.state == ls::IncomingState::Pending && getenv("LSNX_DECLINE")) core.decideIncoming(false);
-                else if (in.state == ls::IncomingState::Pending) core.decideIncoming(true);
+                else if (in.state == ls::IncomingState::Pending) core.decideIncoming(true, getenv("LSNX_FAKE_INSTALL") != nullptr);
             }
             fflush(stdout);
             plat::sleepMs(100);

@@ -270,7 +270,7 @@ private:
     const PackagePreview* preview(const std::string& fileName) const;
     void updatePreview(nsp::PackageInfo info, PackagePreview::Source source);
     void pollTitleLookups();
-    std::unique_ptr<ls::TitleLookup> titles_;
+    std::shared_ptr<ls::TitleLookup> titles_;
     bool storageFreeKnown_[2] = {};
     uint64_t storageFree_[2] = {};    // SD card, then system memory
     // A package installing as it arrives.

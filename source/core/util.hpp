@@ -24,6 +24,7 @@ std::string uuidV4();
 
 std::string urlDecode(const std::string& s);
 std::string urlEncode(const std::string& s);
+std::string base64(const std::string& data);
 
 std::string ipToString(uint32_t networkOrderAddr);
 bool parseIpv4(const std::string& s, uint32_t& networkOrderAddr);

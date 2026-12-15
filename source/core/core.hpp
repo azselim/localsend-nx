@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <deque>
+#include <memory>
 #include <mutex>
 #include <string>
 #include <vector>
@@ -22,6 +23,8 @@ struct Request;
 }
 
 namespace ls {
+
+class TitleLookup;
 
 struct Device {
     DeviceInfo info;
@@ -198,6 +201,8 @@ public:
 
     // What the browser page found out about a package before sending it.
     bool packagePeek(const std::string& ip, const std::string& name, uint64_t size, nsp::PackageInfo& out) const;
+    // Online game names and icons, also for the browser page.
+    void setTitleLookup(std::shared_ptr<TitleLookup> titles);
 
     std::vector<std::string> logLines() const;
     void log(const char* fmt, ...) __attribute__((format(printf, 2, 3)));
@@ -242,6 +247,8 @@ private:
     void handleDownload(net::Stream& s, const http::Request& req, const std::string& ip, bool& keepAlive);
     static std::vector<TransferFile> buildTransferFiles(const std::vector<SendItem>& items);
     void updateIncomingFinished();
+    // Everything known about a package for the browser page: from inside it, the console, online or its name.
+    nsp::PackageInfo describePackage(nsp::Installer* installer, const std::string& name, const nsp::PackageInfo& peeked, bool lookUp);
     void cancelStreamedInstall();
 
     // Discovery
@@ -298,6 +305,7 @@ private:
     std::mutex peekMutex_;
     Share share_;
     std::string assetDir_;
+    std::shared_ptr<TitleLookup> titles_;
     std::deque<ReceivedMessage> messages_;
     std::deque<std::string> notices_;
 
