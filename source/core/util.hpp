@@ -25,6 +25,10 @@ std::string uuidV4();
 std::string urlDecode(const std::string& s);
 std::string urlEncode(const std::string& s);
 std::string base64(const std::string& data);
+// A short name for a web browser from its User-Agent, such as "Chrome on Mac".
+std::string browserName(const std::string& userAgent);
+// The value of one cookie from a Cookie header, empty if it isn't there.
+std::string cookie(const std::string& header, const std::string& name);
 
 std::string ipToString(uint32_t networkOrderAddr);
 bool parseIpv4(const std::string& s, uint32_t& networkOrderAddr);

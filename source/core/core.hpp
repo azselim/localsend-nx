@@ -76,6 +76,8 @@ struct Incoming {
     uint64_t finishedMs = 0;
     std::string message;
     bool autoAccepted = false;
+    bool trustedBrowser = false;  // accepted because the browser was trusted before
+    bool canTrust = false;        // from the browser page, which can be remembered with decideIncoming
     PackageChoice packageChoice = PackageChoice::Ask;
     nsp::Storage installStorage = nsp::Storage::SdCard;
     uint64_t revision = 0;
@@ -175,8 +177,9 @@ public:
 
     Incoming incoming() const;
     // With installPackages, .nsp files are installed to `storage` as they arrive instead of being saved. A choice the
-    // sender made (Incoming::packageChoice) takes precedence.
-    void decideIncoming(bool accept, bool installPackages = false, nsp::Storage storage = nsp::Storage::SdCard);
+    // sender made (Incoming::packageChoice) takes precedence. With trustBrowser, a browser that sent the request
+    // (Incoming::canTrust) is accepted without asking from then on.
+    void decideIncoming(bool accept, bool installPackages = false, nsp::Storage storage = nsp::Storage::SdCard, bool trustBrowser = false);
     void setPackageInstaller(nsp::Installer* installer);
     void cancelIncoming();
     void closeIncoming();
@@ -201,6 +204,8 @@ public:
     void decideVisitor(const std::string& ip, bool allow);
     // Address to open in a browser, for both sharing and receiving from a browser.
     std::string webAddress() const;
+    // The address with a secret that makes the browser opening it trusted, for QR codes shown on screen.
+    std::string webLink() const;
     // Where the browser page's images are read from.
     void setAssetDir(const std::string& dir);
 
@@ -245,7 +250,11 @@ private:
     void handlePrepareUpload(net::Stream& s, http::BodyReader& body, const http::Request& req, const std::string& ip, bool& keepAlive);
     void handleUpload(net::Stream& s, http::BodyReader& body, const http::Request& req, const std::string& ip, bool& keepAlive);
     void handleCancel(const http::Request& req);
-    void handleWebPage(net::Stream& s, bool& keepAlive);
+    void handleWebPage(net::Stream& s, const http::Request& req, bool& keepAlive);
+    // Whether the request carries the cookie of a trusted browser.
+    bool trustedBrowser(const http::Request& req) const;
+    // Remembers the browser that sent `req`; returns the Set-Cookie header line it keeps the secret in.
+    std::string trustBrowser(const http::Request& req);
     void handleLogo(net::Stream& s, bool& keepAlive);
     void handlePeek(net::Stream& s, http::BodyReader& body, const http::Request& req, const std::string& ip, bool& keepAlive);
     void handlePrepareDownload(net::Stream& s, http::BodyReader& body, const http::Request& req, const std::string& ip, bool& keepAlive);
@@ -298,6 +307,8 @@ private:
     Incoming incoming_;
     int decision_ = 0;
     bool installChoice_ = false;
+    bool trustChoice_ = false;
+    std::string pairKey_;
     nsp::Storage storageChoice_ = nsp::Storage::SdCard;
     nsp::Installer* installer_ = nullptr;
     struct Peek {

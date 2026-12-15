@@ -17,6 +17,13 @@ struct FavoriteDevice {
     std::string deviceType;
 };
 
+// A web browser that sends without being asked about; the browser keeps a secret and only its hash is stored.
+struct TrustedBrowser {
+    std::string hash;  // SHA-256 of the secret, in hex
+    std::string name;  // such as "Chrome on Mac"
+    int64_t added = 0; // unix seconds
+};
+
 // Accept incoming transfers without asking: never, from favorite devices, or from anyone.
 enum class QuickSave { Off, Favorites, On };
 
@@ -39,6 +46,7 @@ struct Settings {
     bool lookupTitles = true;  // fetch names and icons of incoming game packages from api.nlib.cc
     std::string language = "system";  // a code from romfs:/lang, or "system"
     std::vector<FavoriteDevice> favorites;
+    std::vector<TrustedBrowser> trustedBrowsers;
 
     bool load(const std::string& path);
     bool save(const std::string& path) const;

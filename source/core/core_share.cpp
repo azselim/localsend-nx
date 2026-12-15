@@ -1,11 +1,13 @@
 #include <algorithm>
 #include <cstdio>
+#include <ctime>
 
 #include "core.hpp"
 #include "http.hpp"
 #include "json.hpp"
 #include "net.hpp"
 #include "title_lookup.hpp"
+#include "tls.hpp"
 #include "util.hpp"
 
 namespace ls {
@@ -88,6 +90,7 @@ footer{padding:20px;text-align:center}
 </section>
 <section class="card" id="sending" hidden>
 <div class="head"><b id="status"></b><span class="faint" id="amount"></span></div>
+<div class="faint" id="hint" hidden>Choose “Always accept” on the Switch to skip this next time.</div>
 <div id="progress"></div>
 <button class="btn ghost" id="cancel">Cancel</button>
 <button class="btn" id="again" hidden>Send more</button>
@@ -104,7 +107,14 @@ let list = [], pin = '', xhrs = [], session = null, sending = false, stopped = f
 let target = localStorage.getItem('lsnx-install') || 'sd';
 if (!['sd','system','save'].includes(target)) target = 'sd';
 $('alias').textContent = S.alias;
-$('sub').textContent = S.share ? 'is sharing files with you' : 'LocalSend NX on Nintendo Switch';
+$('sub').textContent = S.share ? 'is sharing files with you' : S.trusted ? 'Trusted · files arrive without asking' : 'LocalSend NX on Nintendo Switch';
+// The pairing secret from the QR code isn't needed once the browser is trusted.
+if (location.search) history.replaceState(null, '', '/');
+const ua = navigator.userAgent, has = s => ua.includes(s);
+const OS = has('iPhone') ? 'iPhone' : has('iPad') ? 'iPad' : has('Android') ? 'Android' : has('CrOS') ? 'ChromeOS'
+  : has('Mac OS X') ? 'Mac' : has('Windows') ? 'Windows' : has('Linux') ? 'Linux' : 'Browser';
+const BROWSER = (has('Edg/') ? 'Edge' : has('OPR/') ? 'Opera' : has('Firefox/') || has('FxiOS/') ? 'Firefox'
+  : has('Chrome/') || has('CriOS/') ? 'Chrome' : has('Safari/') ? 'Safari' : 'Browser') + (OS === 'Browser' ? '' : ' on ' + OS);
 $('to').textContent = 'Send files to ' + S.alias;
 function size(n){const u=['B','KB','MB','GB'];let i=0;while(n>=1024&&i<3){n/=1024;i++}return (i?n.toFixed(1):n)+' '+u[i]}
 function uid(){return Math.random().toString(36).slice(2)+Date.now().toString(36)}
@@ -230,14 +240,15 @@ async function send(){
     x.note=el('div','faint','Waiting');x.state=el('span','faint',size(x.file.size));
     info.append(el('div','title',label(x)),x.note);row.append(thumb(x),info,x.state);box.append(row);x.barBox=bar;
   }
-  status('Waiting for '+S.alias+' to accept…');
+  status(S.trusted?'Starting…':'Waiting for '+S.alias+' to accept…');
+  $('hint').hidden=S.trusted;
   await lookUp(items);
   if(stopped)return;
   const files={},byId={};
   for(const x of items){byId[x.id]=x;files[x.id]={id:x.id,fileName:x.file.name,size:x.file.size,fileType:x.file.type||'application/octet-stream'}}
-  const info={alias:'Web browser',version:'2.1',deviceModel:navigator.platform||'Browser',deviceType:'web',fingerprint:uid(),port:0,protocol:location.protocol==='https:'?'https':'http',download:false};
+  const info={alias:BROWSER,version:'2.1',deviceModel:OS,deviceType:'web',fingerprint:uid(),port:0,protocol:location.protocol==='https:'?'https':'http',download:false};
   let r;
-  const q=new URLSearchParams();if(pin)q.set('pin',pin);
+  const q=new URLSearchParams({browser:'1'});if(pin)q.set('pin',pin);
   const installing=S.install&&items.some(x=>isPackage(x.file.name))&&target!=='save';
   if(S.install)q.set('install',target);
   try{r=await fetch('/api/localsend/v2/prepare-upload?'+q,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({info,files})})}
@@ -246,6 +257,7 @@ async function send(){
   if(r.status===401){const p=prompt('PIN');if(p){pin=p;return send()}return finish('PIN required',true)}
   if(!r.ok){let m='Error '+r.status;try{m=(await r.json()).message||m}catch(e){}return finish(r.status===403?'Declined':m,true)}
   const v=await r.json();session=v.sessionId;
+  $('hint').hidden=true;
   const total=items.reduce((n,x)=>n+x.file.size,0);let done=0,failed=0,i=0;
   for(const [id,token] of Object.entries(v.files)){
     const x=byId[id];if(!x||stopped)continue;i++;
@@ -265,7 +277,7 @@ async function send(){
   finish(failed?failed+' of '+items.length+' failed':installing?'Done ✓':'Sent ✓',false);
 }
 function finish(text,error){
-  sending=false;status(text);$('status').className=error?'err':'';
+  sending=false;$('hint').hidden=true;status(text);$('status').className=error?'err':'';
   $('cancel').hidden=true;$('again').hidden=false;$('again').textContent=error?'Back':'Send more';
   if(!error)list=[];
 }
@@ -356,8 +368,65 @@ std::string Core::webAddress() const {
     return util::format("%s://%s:%u", settings_.encryption ? "https" : "http", localIp_.c_str(), unsigned(settings_.port));
 }
 
-void Core::handleWebPage(net::Stream& s, bool& keepAlive) {
+std::string Core::webLink() const {
+    std::string address = webAddress();
+    if (address.empty()) return "";
+    std::lock_guard<std::mutex> lock(mutex_);
+    return address + "/?pair=" + pairKey_;
+}
+
+static constexpr const char* kTrustCookie = "lsnx_trust";
+
+bool Core::trustedBrowser(const http::Request& req) const {
+    std::string secret = util::cookie(req.headers.get("Cookie"), kTrustCookie);
+    if (secret.size() != 64) return false;
+    tls::Sha256 hash;
+    hash.update(secret.data(), secret.size());
+    std::string hex = hash.finishHex();
+    std::lock_guard<std::mutex> lock(mutex_);
+    for (const auto& b : settings_.trustedBrowsers) {
+        if (util::iequals(b.hash, hex)) return true;
+    }
+    return false;
+}
+
+std::string Core::trustBrowser(const http::Request& req) {
+    std::string secret = util::randomHex(32);
+    tls::Sha256 hash;
+    hash.update(secret.data(), secret.size());
+    TrustedBrowser b;
+    b.hash = hash.finishHex();
+    b.name = util::browserName(req.headers.get("User-Agent"));
+    b.added = int64_t(time(nullptr));
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        settings_.trustedBrowsers.push_back(b);
+        // Oldest first; a few dozen is more than anyone uses.
+        if (settings_.trustedBrowsers.size() > 32) settings_.trustedBrowsers.erase(settings_.trustedBrowsers.begin());
+        settings_.save(settingsPath());
+    }
+    log("Trusted %s", b.name.c_str());
+    // Cookies are kept per host rather than per port; five years, as long as the Switch keeps its address.
+    return util::format("Set-Cookie: %s=%s; Max-Age=157680000; Path=/; HttpOnly; SameSite=Strict\r\n", kTrustCookie, secret.c_str());
+}
+
+void Core::handleWebPage(net::Stream& s, const http::Request& req, bool& keepAlive) {
     json::Value state = json::Value::object();
+    bool trusted = trustedBrowser(req);
+    std::string cookie;
+    std::string pair = req.param("pair");
+    if (!trusted && !pair.empty()) {
+        bool match;
+        {
+            std::lock_guard<std::mutex> lock(mutex_);
+            match = pair == pairKey_;
+        }
+        if (match) {
+            cookie = trustBrowser(req);
+            trusted = true;
+        }
+    }
+    state.set("trusted", trusted);
     nsp::Installer* installer;
     {
         std::lock_guard<std::mutex> lock(mutex_);
@@ -382,7 +451,7 @@ void Core::handleWebPage(net::Stream& s, bool& keepAlive) {
     }
     std::string page = kWebPage;
     page.replace(page.find("__STATE__"), 9, safe);
-    http::writeResponse(s, 200, page, "text/html; charset=utf-8", keepAlive);
+    http::writeResponse(s, 200, page, "text/html; charset=utf-8", keepAlive, cookie);
 }
 
 void Core::setAssetDir(const std::string& dir) {
@@ -407,6 +476,7 @@ void Core::handleLogo(net::Stream& s, bool& keepAlive) {
 void Core::handlePrepareDownload(net::Stream& s, http::BodyReader& body, const http::Request& req, const std::string& ip,
                                  bool& keepAlive) {
     body.drain();
+    bool trusted = trustedBrowser(req);
     {
         std::lock_guard<std::mutex> lock(mutex_);
         if (!share_.active) {
@@ -414,10 +484,15 @@ void Core::handlePrepareDownload(net::Stream& s, http::BodyReader& body, const h
             return;
         }
         bool known = false;
-        for (const auto& v : share_.visitors) known = known || v.ip == ip;
+        for (auto& v : share_.visitors) {
+            if (v.ip != ip) continue;
+            known = true;
+            if (trusted) v.state = VisitorState::Allowed;
+        }
         if (!known) {
             ShareVisitor v;
             v.ip = ip;
+            if (trusted) v.state = VisitorState::Allowed;
             share_.visitors.push_back(v);
         }
     }
@@ -521,7 +596,7 @@ void Core::handlePeek(net::Stream& s, http::BodyReader& body, const http::Reques
         return;
     }
     Settings st = settings();
-    if (st.requirePin && !st.pin.empty() && req.param("pin") != st.pin) {
+    if (st.requirePin && !st.pin.empty() && req.param("pin") != st.pin && !trustedBrowser(req)) {
         http::writeJsonError(s, 401, "PIN required", keepAlive);
         return;
     }

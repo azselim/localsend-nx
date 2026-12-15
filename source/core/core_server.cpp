@@ -179,7 +179,7 @@ void Core::handleRequest(net::Stream& s, http::BodyReader& body, const http::Req
         handlePeek(s, body, req, ip, keepAlive);
     } else if ((path == "/" || path == "/index.html") && req.method == "GET") {
         body.drain();
-        handleWebPage(s, keepAlive);
+        handleWebPage(s, req, keepAlive);
     } else if (path == "/logo.png" && req.method == "GET") {
         body.drain();
         handleLogo(s, keepAlive);
@@ -243,7 +243,8 @@ void Core::handlePrepareUpload(net::Stream& s, http::BodyReader& body, const htt
     else if (wanted == "system") choice = PackageChoice::InstallSystem;
 
     Settings st = settings();
-    if (st.requirePin && !st.pin.empty()) {
+    bool trusted = trustedBrowser(req);
+    if (st.requirePin && !st.pin.empty() && !trusted) {
         std::string pin = req.param("pin");
         if (pin != st.pin) {
             http::writeJsonError(s, 401, pin.empty() ? "PIN required" : "Invalid PIN", keepAlive);
@@ -293,7 +294,7 @@ void Core::handlePrepareUpload(net::Stream& s, http::BodyReader& body, const htt
             http::writeResponse(s, 204, "", nullptr, keepAlive);
             return;
         }
-        bool autoAccept = st.quickSave == QuickSave::On;
+        bool autoAccept = st.quickSave == QuickSave::On || trusted;
         if (st.quickSave == QuickSave::Favorites) {
             // The server is plain HTTP, so a fingerprint alone could be claimed by anyone; the address must match too.
             for (const auto& fav : st.favorites) {
@@ -306,6 +307,8 @@ void Core::handlePrepareUpload(net::Stream& s, http::BodyReader& body, const htt
         in.senderIp = ip;
         in.files = std::move(files);
         in.autoAccepted = autoAccept;
+        in.trustedBrowser = trusted;
+        in.canTrust = !trusted && req.param("browser") == "1";
         in.revision = incoming_.revision + 1;
         // Quick save still asks whether game packages are installed or saved, unless the sender chose.
         bool packages = installer_ && std::any_of(in.files.begin(), in.files.end(), [](const TransferFile& f) {
@@ -316,10 +319,11 @@ void Core::handlePrepareUpload(net::Stream& s, http::BodyReader& body, const htt
         incoming_ = std::move(in);
         decision_ = autoAccept && (!packages || choice != PackageChoice::Ask) ? 1 : 0;
         installChoice_ = choice == PackageChoice::InstallSdCard || choice == PackageChoice::InstallSystem;
+        trustChoice_ = false;
         if (installChoice_) storageChoice_ = choice == PackageChoice::InstallSdCard ? nsp::Storage::SdCard : nsp::Storage::System;
         revision = incoming_.revision;
     }
-    log("Incoming request from %s (%s)", sender.alias.c_str(), ip.c_str());
+    log("Incoming request from %s (%s)%s", sender.alias.c_str(), ip.c_str(), trusted ? ", a trusted browser" : "");
 
     int decision = 0;
     while (decision == 0) {
@@ -350,11 +354,13 @@ void Core::handlePrepareUpload(net::Stream& s, http::BodyReader& body, const htt
         return;
     }
 
-    bool install;
+    bool install, trust;
     {
         std::lock_guard<std::mutex> lock(mutex_);
         install = installChoice_ && installer_;
+        trust = trustChoice_ && incoming_.revision == revision && incoming_.canTrust;
     }
+    std::string cookie = trust ? trustBrowser(req) : "";
     if (!install && packageBytes > 0 && plat::freeSpace(st.saveDir, free) && needed + packageBytes > free) {
         std::string why = util::format("They need %s but only %s is free on the SD card.", util::formatSize(needed + packageBytes).c_str(),
                                        util::formatSize(free).c_str());
@@ -401,7 +407,7 @@ void Core::handlePrepareUpload(net::Stream& s, http::BodyReader& body, const htt
         reply.set("sessionId", incoming_.sessionId);
         reply.set("files", tokens);
     }
-    http::writeResponse(s, 200, reply.dump(), "application/json", keepAlive);
+    http::writeResponse(s, 200, reply.dump(), "application/json", keepAlive, cookie);
 }
 
 void Core::updateIncomingFinished() {
@@ -647,11 +653,12 @@ Incoming Core::incoming() const {
     return incoming_;
 }
 
-void Core::decideIncoming(bool accept, bool installPackages, nsp::Storage storage) {
+void Core::decideIncoming(bool accept, bool installPackages, nsp::Storage storage, bool trustBrowser) {
     std::lock_guard<std::mutex> lock(mutex_);
     if (incoming_.state != IncomingState::Pending) return;
     decision_ = accept ? 1 : -1;
     installChoice_ = accept && installPackages;
+    trustChoice_ = accept && trustBrowser && incoming_.canTrust;
     storageChoice_ = storage;
     // The sender's choice stands; the user only accepts or declines.
     switch (incoming_.packageChoice) {

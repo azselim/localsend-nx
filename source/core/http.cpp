@@ -219,8 +219,10 @@ const char* statusText(int status) {
     }
 }
 
-bool writeResponse(net::Stream& stream, int status, const std::string& body, const char* contentType, bool keepAlive) {
+bool writeResponse(net::Stream& stream, int status, const std::string& body, const char* contentType, bool keepAlive,
+                   const std::string& extraHeaders) {
     std::string head = util::format("HTTP/1.1 %d %s\r\n", status, statusText(status));
+    head += extraHeaders;
     if (contentType && !body.empty()) head += util::format("Content-Type: %s\r\n", contentType);
     head += util::format("Content-Length: %zu\r\n", body.size());
     head += keepAlive ? "Connection: keep-alive\r\n" : "Connection: close\r\n";

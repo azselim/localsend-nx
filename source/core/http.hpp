@@ -81,7 +81,9 @@ private:
 };
 
 const char* statusText(int status);
-bool writeResponse(net::Stream& stream, int status, const std::string& body, const char* contentType, bool keepAlive);
+// `extraHeaders` are complete header lines, each ending in CRLF.
+bool writeResponse(net::Stream& stream, int status, const std::string& body, const char* contentType, bool keepAlive,
+                   const std::string& extraHeaders = "");
 bool writeJsonError(net::Stream& stream, int status, const std::string& message, bool keepAlive);
 
 struct ClientRequest {

@@ -133,6 +133,7 @@ void App::refreshSnapshots() {
     if (incoming_.state == ls::IncomingState::Pending && incoming_.revision != requestRevision_) {
         requestRevision_ = incoming_.revision;
         requestStage_ = 0;
+        requestTrust_ = false;
         requestOnStorage_ = false;
         previews_.clear();
         nsp::Installer* installer = services_.packageInstaller();
@@ -211,6 +212,13 @@ void App::toast(const std::string& text) {
 void App::switchTab(int delta) {
     int t = (int(tab_) + delta + 3) % 3;
     tab_ = Tab(t);
+}
+
+std::string App::trustedBrowsersLabel() const {
+    const auto& list = settings_.trustedBrowsers;
+    if (list.empty()) return tr("None");
+    if (list.size() == 1) return list.front().name;
+    return util::format(tr("%zu browsers"), list.size());
 }
 
 void App::setQuickSave(ls::QuickSave mode) {
@@ -453,6 +461,16 @@ void App::activateSetting(int row) {
         case RowSaveSubfolder:
             s.saveSubfolder = s.saveSubfolder == "none" ? "sender" : s.saveSubfolder == "sender" ? "date" : "none";
             core_.applySettings(s);
+            break;
+        case RowTrustedBrowsers:
+            if (s.trustedBrowsers.empty()) {
+                toast(tr("Browsers that scan the code in \"Receive from a browser\" are trusted"));
+            } else {
+                size_t n = s.trustedBrowsers.size();
+                s.trustedBrowsers.clear();
+                core_.applySettings(s);
+                toast(util::format(n == 1 ? tr("Forgot %zu browser. It will be asked about again.") : tr("Forgot %zu browsers. They will be asked about again."), n));
+            }
             break;
         case RowPort:
             if (services_.editText(tr("Port"), std::to_string(s.port), value, 5, true)) {
@@ -876,7 +894,7 @@ bool App::packageRequest() const {
 void App::decidePackages(bool install) {
     core_.log("%s the packages%s", install ? "Installing" : "Saving",
               install ? (installStorage_ == nsp::Storage::SdCard ? " to the SD card" : " to system memory") : "");
-    core_.decideIncoming(true, install, installStorage_);
+    core_.decideIncoming(true, install, installStorage_, requestTrust_);
 }
 
 void App::requestActivate() {
@@ -888,12 +906,15 @@ void App::requestActivate() {
     }
     if (requestButton_ == 0) {
         core_.decideIncoming(false);
-    } else if (requestPackages() > 0 && incoming_.packageChoice == ls::PackageChoice::Ask) {
+        return;
+    }
+    requestTrust_ = requestButton_ == 2 && incoming_.canTrust;
+    if (requestPackages() > 0 && incoming_.packageChoice == ls::PackageChoice::Ask) {
         requestStage_ = 1;
         requestButton_ = 1;
         requestOnStorage_ = false;
     } else {
-        core_.decideIncoming(true);
+        core_.decideIncoming(true, false, installStorage_, requestTrust_);
     }
 }
 
@@ -1072,7 +1093,8 @@ std::vector<App::Hint> App::hints() {
                 }
                 break;
             }
-            h.push_back({'A', requestButton_ == 1 ? tr("Accept") : tr("Decline"), [this] { requestActivate(); }});
+            h.push_back({'A', requestButton_ == 2 ? tr("Always accept") : requestButton_ == 1 ? tr("Accept") : tr("Decline"),
+                         [this] { requestActivate(); }});
             h.push_back({'B', tr("Decline"), [this] { core_.decideIncoming(false); }});
             break;
         case Ctx::DowngradeQuestion:
@@ -1265,8 +1287,7 @@ void App::navigate(const Input& in) {
                 }
                 break;
             }
-            if (dx < 0) requestButton_ = 0;
-            if (dx > 0) requestButton_ = 1;
+            if (dx) requestButton_ = std::clamp(requestButton_ + dx, 0, incoming_.canTrust ? 2 : 1);
             break;
         case Ctx::DowngradeQuestion:
             if (dx < 0) installButton_ = 0;

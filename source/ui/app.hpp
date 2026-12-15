@@ -163,6 +163,7 @@ private:
     void offerDownloadedUpdate();
     void openUpdateSetting();
     std::string updateStatusLabel() const;
+    std::string trustedBrowsersLabel() const;
     bool updateWaiting() const;
     void renderUpdateNotice(Canvas& c);
     void acceptNroOffer();
@@ -234,7 +235,7 @@ private:
     // Settings tab
     ListView settingsList_;
     enum SettingsRow {
-        RowAlias, RowLanguage, RowDiscoverable, RowQuickSave, RowQuickSaveFavorites, RowRequirePin, RowPin, RowSaveDir, RowSaveSubfolder, RowLookupTitles, RowPort,
+        RowAlias, RowLanguage, RowDiscoverable, RowQuickSave, RowQuickSaveFavorites, RowRequirePin, RowPin, RowSaveDir, RowSaveSubfolder, RowLookupTitles, RowTrustedBrowsers, RowPort,
         RowEncryption, RowMulticast, RowDebugLog, RowUpdate, RowCheckUpdates, RowViewLog, RowTroubleshoot, RowDevice, RowIp, RowFingerprint, RowVersion,
     };
     // The setting at each position of the Settings list, -1 for section headers. Filled while rendering.
@@ -255,6 +256,7 @@ private:
     void requestActivate();
     void renderPackageRequest(Canvas& c);
     int requestStage_ = 0;            // 1 = choosing what happens to the packages, after Accept
+    bool requestTrust_ = false;       // "Always accept" was chosen for a browser
     bool requestOnStorage_ = false;   // the "Install to" row has focus rather than the buttons
     // What is known about each package of the transfer: from its name before it arrives, then from its content.
     struct PackagePreview {

@@ -46,9 +46,13 @@ $(OUT)/nsp-test: $(CORE_OBJ) $(OUT)/obj/tests/host/nsp_test.o $(MBEDTLS) $(ZSTD)
 $(OUT)/write-behind-test: $(CORE_OBJ) $(OUT)/obj/tests/host/write_behind_test.o $(MBEDTLS) $(ZSTD)
 	$(CXX) -o $@ $^ $(LDFLAGS)
 
-test: $(OUT)/nsp-test $(OUT)/write-behind-test
+$(OUT)/web-test: $(CORE_OBJ) $(OUT)/obj/tests/host/web_test.o $(MBEDTLS) $(ZSTD)
+	$(CXX) -o $@ $^ $(LDFLAGS)
+
+test: $(OUT)/nsp-test $(OUT)/write-behind-test $(OUT)/web-test
 	$(OUT)/nsp-test
 	$(OUT)/write-behind-test
+	$(OUT)/web-test
 
 clean:
 	rm -rf $(OUT)

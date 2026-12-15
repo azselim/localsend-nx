@@ -55,7 +55,7 @@ void App::renderWebPanel(Canvas& c, const std::string& title, const std::string&
         yOut = qy + 60;
         return;
     }
-    drawQr(c, url, x0, qy, qs);
+    drawQr(c, core_.webLink(), x0, qy, qs);
     int tx = x0 + qs + 36, tw = w - qs - 36;
     int ty = qy + 4;
     for (const auto& line : font_.wrap(body, 20, tw)) {
@@ -75,7 +75,7 @@ void App::renderShare(Canvas& c) {
     int x0 = kContentX + kMargin, w = kContentW - 2 * kMargin, y = 0;
     renderWebPanel(c, tr("Share via link"),
                    tr("Open this address in a browser on a phone or computer on the same Wi-Fi, or scan the code. "
-                   "You choose who can download."),
+                   "You choose who can download; a browser that scans the code is trusted and can download right away."),
                    y);
     std::string what = util::format(share_.fileCount == 1 ? tr("%zu file  \xC2\xB7  %s") : tr("%zu files  \xC2\xB7  %s"), share_.fileCount,
                                     util::formatSize(share_.totalBytes).c_str());
@@ -123,7 +123,7 @@ void App::renderWebReceive(Canvas& c) {
     int x0 = kContentX + kMargin, y = 0;
     renderWebPanel(c, tr("Receive from a browser"),
                    tr("Open this address in a browser on a phone or computer on the same Wi-Fi, or scan the code, "
-                   "then choose files. You accept them like any other transfer."),
+                   "then choose files. A browser that scans the code is trusted, so what it sends arrives without asking."),
                    y);
     font_.draw(c, x0, y, tr("Works with any browser, no app needed."), 20, theme::textFaint);
 }

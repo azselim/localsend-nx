@@ -5,7 +5,8 @@
 //
 // Environment: LSNX_DATA (data directory), LSNX_PORT, LSNX_ALIAS, LSNX_QUICKSAVE=1|fav, LSNX_PIN,
 // LSNX_ENCRYPT=1, LSNX_HIDDEN=1, LSNX_MCAST, LSNX_FAVORITE, LSNX_SUBFOLDER, LSNX_ASSETS (romfs, for the web page and
-// online title lookups), LSNX_FAKE_INSTALL=1 (packages are "installed" by counting their bytes).
+// online title lookups), LSNX_FAKE_INSTALL=1 (packages are "installed" by counting their bytes), LSNX_TRUST=1 (browsers
+// that send are trusted).
 
 #include <csignal>
 #include <cstdio>
@@ -177,6 +178,7 @@ int main(int argc, char** argv) {
         return 0;
     }
     if (mode == "serve") {
+        printf("WEB %s\n", core.webLink().c_str());
         ls::IncomingState last = ls::IncomingState::Idle;
         size_t lastDevices = 0;
         while (!g_quit) {
@@ -200,7 +202,8 @@ int main(int argc, char** argv) {
                            f.error.c_str());
                 }
                 if (in.state == ls::IncomingState::Pending && getenv("LSNX_DECLINE")) core.decideIncoming(false);
-                else if (in.state == ls::IncomingState::Pending) core.decideIncoming(true, getenv("LSNX_FAKE_INSTALL") != nullptr);
+                else if (in.state == ls::IncomingState::Pending)
+                    core.decideIncoming(true, getenv("LSNX_FAKE_INSTALL") != nullptr, nsp::Storage::SdCard, getenv("LSNX_TRUST") != nullptr);
             }
             fflush(stdout);
             plat::sleepMs(100);

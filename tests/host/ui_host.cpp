@@ -682,7 +682,7 @@ int main(int argc, char** argv) {
             http::ClientRequest req;
             req.host = "127.0.0.1";
             req.port = 53340;
-            req.target = std::string(ls::kApiPrepareUpload) + "?install=sd";
+            req.target = std::string(ls::kApiPrepareUpload) + "?install=sd&browser=1";
             req.body = payload.dump();
             req.contentType = "application/json";
             req.responseTimeoutMs = -1;
@@ -694,6 +694,8 @@ int main(int argc, char** argv) {
             frame(app);
         }
         printf("browser chose the storage: %s\n", core.incoming().packageChoice == ls::PackageChoice::InstallSdCard ? "ok" : "FAILED");
+        printf("a browser can be trusted: %s\n", core.incoming().canTrust ? "ok" : "FAILED");
+        press(app, ui::BtnRight);
         savePng(outDir + "/22-browser-chose-storage.png");
         press(app, ui::BtnB);
         t.join();

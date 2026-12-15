@@ -42,6 +42,15 @@ bool Settings::load(const std::string& path) {
         fav.deviceType = f["deviceType"].asString("");
         favorites.push_back(fav);
     }
+    trustedBrowsers.clear();
+    for (const auto& b : v["trustedBrowsers"].elements()) {
+        TrustedBrowser t;
+        t.hash = b["hash"].asString("");
+        if (t.hash.size() != 64) continue;
+        t.name = b["name"].asString("");
+        t.added = b["added"].asInt(0);
+        trustedBrowsers.push_back(t);
+    }
     return true;
 }
 
@@ -74,6 +83,15 @@ bool Settings::save(const std::string& path) const {
         favs.push(fv);
     }
     v.set("favorites", favs);
+    json::Value browsers = json::Value::array();
+    for (const auto& b : trustedBrowsers) {
+        json::Value bv = json::Value::object();
+        bv.set("hash", b.hash);
+        bv.set("name", b.name);
+        bv.set("added", (long long)b.added);
+        browsers.push(bv);
+    }
+    v.set("trustedBrowsers", browsers);
     util::makeDirs(util::parentPath(path));
     return util::writeFileAtomic(path, v.dump());
 }

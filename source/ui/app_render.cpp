@@ -363,6 +363,7 @@ void App::renderSettingsTab(Canvas& c) {
             {RowSaveDir, tr("Save to folder"), settings_.saveDir, -1, false},
             {RowSaveSubfolder, tr("Subfolders"), settings_.saveSubfolder == "sender" ? tr("By sender") : settings_.saveSubfolder == "date" ? tr("By date") : tr("None"), -1, false},
             {RowLookupTitles, tr("Look up game info online"), "", settings_.lookupTitles ? 1 : 0, false},
+            {RowTrustedBrowsers, tr("Trusted browsers"), trustedBrowsersLabel(), -1, false},
         }},
         {tr("Network"), {
             {RowAlias, tr("Device name"), settings_.alias, -1, false},
@@ -488,23 +489,28 @@ void App::renderIncomingRequest(Canvas& c) {
         font_.draw(c, x + 80, ly, util::format(tr("and %zu more"), incoming_.files.size() - shown), 19, theme::textFaint);
     }
 
-    int bw = 220, bh = 58, by = y + h - bh - 28;
+    int bh = 58, by = y + h - bh - 28;
     if (!destination.empty()) {
         drawIcon(c, Icon::Install, float(cx - font_.measure(destination, 19) / 2 - 18), float(by - 40 + font_.lineHeight(19) / 2), 22, theme::primary);
         font_.drawCentered(c, cx + 12, by - 40, destination, 19, theme::textDim);
     }
-    int declineX = cx - bw - 12, acceptX = cx + 12;
-    c.fillRoundRect(declineX, by, bw, bh, 29, theme::surfaceHigh);
-    font_.drawCentered(c, declineX + bw / 2, by + bh / 2 - font_.lineHeight(22) / 2, tr("Decline"), 22, theme::text);
-    c.fillRoundRect(acceptX, by, bw, bh, 29, theme::primary);
-    font_.drawCentered(c, acceptX + bw / 2, by + bh / 2 - font_.lineHeight(22) / 2, tr("Accept"), 22, theme::onPrimary, true);
-    if (requestButton_ == 0) drawFocusRing(c, declineX, by, bw, bh, 29);
-    else drawFocusRing(c, acceptX, by, bw, bh, 29);
-    hit(Rect{declineX, by, bw, bh}, [this] { core_.decideIncoming(false); });
-    hit(Rect{acceptX, by, bw, bh}, [this] {
-        requestButton_ = 1;
-        requestActivate();
-    });
+    // A browser can also be trusted, so it isn't asked about again.
+    std::vector<const char*> labels = {tr("Decline"), tr("Accept")};
+    if (incoming_.canTrust) labels.push_back(tr("Always accept"));
+    int count = int(labels.size()), gap = count == 3 ? 14 : 24, bw = count == 3 ? 190 : 220;
+    int bx = cx - (count * bw + (count - 1) * gap) / 2;
+    for (int i = 0; i < count; i++) {
+        int px = bx + i * (bw + gap);
+        bool main = i == 1;
+        c.fillRoundRect(px, by, bw, bh, 29, main ? theme::primary : theme::surfaceHigh);
+        font_.drawCentered(c, px + bw / 2, by + bh / 2 - font_.lineHeight(22) / 2, labels[size_t(i)], 22, main ? theme::onPrimary : theme::text,
+                           main, bw - 20);
+        if (requestButton_ == i) drawFocusRing(c, px, by, bw, bh, 29);
+        hit(Rect{px, by, bw, bh}, [this, i] {
+            requestButton_ = i;
+            requestActivate();
+        });
+    }
 }
 
 void App::renderPackageRequest(Canvas& c) {

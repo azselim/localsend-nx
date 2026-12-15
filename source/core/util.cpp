@@ -163,6 +163,29 @@ std::string base64(const std::string& data) {
     return out;
 }
 
+std::string browserName(const std::string& ua) {
+    auto has = [&](const char* s) { return ua.find(s) != std::string::npos; };
+    const char* browser = has("Edg/") ? "Edge" : has("OPR/") ? "Opera" : has("SamsungBrowser/") ? "Samsung Internet"
+                        : has("Firefox/") || has("FxiOS/") ? "Firefox" : has("Chrome/") || has("CriOS/") ? "Chrome"
+                        : has("Safari/") ? "Safari" : "Browser";
+    const char* os = has("iPhone") ? "iPhone" : has("iPad") ? "iPad" : has("Android") ? "Android" : has("CrOS") ? "ChromeOS"
+                   : has("Mac OS X") || has("Macintosh") ? "Mac" : has("Windows") ? "Windows" : has("Linux") ? "Linux" : nullptr;
+    return os ? format("%s on %s", browser, os) : browser;
+}
+
+std::string cookie(const std::string& header, const std::string& name) {
+    size_t at = 0;
+    while (at < header.size()) {
+        size_t end = header.find(';', at);
+        if (end == std::string::npos) end = header.size();
+        std::string part = trim(header.substr(at, end - at));
+        size_t eq = part.find('=');
+        if (eq != std::string::npos && part.compare(0, eq, name) == 0 && eq == name.size()) return part.substr(eq + 1);
+        at = end + 1;
+    }
+    return "";
+}
+
 std::string urlEncode(const std::string& s) {
     static const char* hex = "0123456789ABCDEF";
     std::string out;

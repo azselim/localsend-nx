@@ -36,6 +36,7 @@ std::string Core::settingsPath() const {
 
 bool Core::start(std::string* error) {
     if (started_) return true;
+    pairKey_ = util::randomHex(16);
     dataDir_ = plat::dataDir();
     util::makeDirs(dataDir_);
 
