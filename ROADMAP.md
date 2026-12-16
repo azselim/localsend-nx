@@ -35,6 +35,8 @@
 - Game names, icons, types and versions on the browser page before sending.
 - Choosing SD card, system memory or saving as files from the browser page, with the free space of each.
 - Trusted browsers: scanning the QR code or choosing "Always accept" lets a browser send and install without a prompt.
+- "What's new" after an update: the first launch of a new version shows its highlights once, and Settings shows them
+  again. They're kept per version in `romfs/whatsnew.json`, in every language.
 
 ## Match the official app's layout
 

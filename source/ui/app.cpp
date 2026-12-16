@@ -74,6 +74,8 @@ bool App::loadAssets(const std::string& dir) {
 #ifndef __SWITCH__
     if (const char* v = getenv("LSNX_VERSION")) version = v;
 #endif
+    version_ = version;
+    loadWhatsNew(dir);
     updater_ = std::make_unique<ls::Updater>("azselim/localsend-nx", "localsend-nx.nro", version, util::joinPath(dir, "cacert.pem"),
                                              util::joinPath(plat::dataDir(), "update"));
     titles_ = std::make_shared<ls::TitleLookup>(util::joinPath(dir, "cacert.pem"), util::joinPath(plat::dataDir(), "titles"));
@@ -193,6 +195,7 @@ App::Ctx App::context() const {
         case ls::IncomingState::Idle: break;
     }
     if (outgoing_.state != ls::OutgoingState::Idle) return Ctx::SendProgress;
+    if (whatsNewOpen_) return Ctx::WhatsNew;
     if (!messages_.empty()) return Ctx::Message;
     if (share_.active) return Ctx::Share;
     if (webReceiveOpen_) return Ctx::WebReceive;
@@ -517,6 +520,7 @@ void App::activateSetting(int row) {
             }
             break;
         case RowUpdate: activateUpdate(); break;
+        case RowWhatsNew: openWhatsNew(""); break;
         case RowCheckUpdates:
             s.checkUpdates = !s.checkUpdates;
             core_.applySettings(s);
@@ -1130,6 +1134,10 @@ std::vector<App::Hint> App::hints() {
                 h.push_back({'A', tr("Done"), [this] { core_.closeOutgoing(); }});
             }
             break;
+        case Ctx::WhatsNew:
+            h.push_back({'A', tr("Got it"), [this] { closeWhatsNew(); }});
+            h.push_back({'B', tr("Close"), [this] { closeWhatsNew(); }});
+            break;
         case Ctx::Message:
             h.push_back({'A', tr("Close"), [this] {
                              if (!messages_.empty()) messages_.pop_front();
@@ -1299,6 +1307,9 @@ void App::navigate(const Input& in) {
             break;
         case Ctx::Message:
             messageScroll_.scroll += dy * 40 + int(in.scroll * 14);
+            break;
+        case Ctx::WhatsNew:
+            whatsNewScroll_.scroll += dy * 40 + int(in.scroll * 14);
             break;
         case Ctx::Browser:
             if (dy) browserList_.move(dy);

@@ -52,6 +52,7 @@ void App::render(Canvas& c) {
         case Ctx::ReceiveProgress: renderProgress(c, true); break;
         case Ctx::SendProgress: renderProgress(c, false); break;
         case Ctx::Message: renderMessage(c); break;
+        case Ctx::WhatsNew: renderWhatsNew(c); break;
         case Ctx::Browser: renderBrowser(c); break;
         case Ctx::Album: renderAlbum(c); break;
         case Ctx::History: renderHistory(c); break;
@@ -380,6 +381,7 @@ void App::renderSettingsTab(Canvas& c) {
         {tr("About"), {
             {RowUpdate, tr("Software update"), updateStatusLabel(), -1, false},
             {RowCheckUpdates, tr("Check for updates automatically"), "", settings_.checkUpdates ? 1 : 0, false},
+            {RowWhatsNew, tr("What's new"), "", -1, false},
             {RowDevice, tr("Device"), self_.deviceModel + "  \xC2\xB7  " + ls::deviceTypeName(self_.deviceType), -1, true},
             {RowIp, tr("IP address"), network_.ip.empty() ? tr("Not connected") : network_.ip, -1, true},
             {RowFingerprint, tr("Fingerprint"), fp, -1, true},

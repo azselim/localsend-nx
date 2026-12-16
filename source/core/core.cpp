@@ -42,6 +42,7 @@ bool Core::start(std::string* error) {
 
     Settings s;
     s.saveDir = plat::defaultSaveDir();
+    firstRun_ = !util::fileExists(settingsPath());
     if (!s.load(settingsPath()) || s.alias.empty()) {
         if (s.alias.empty()) s.alias = randomAlias();
         s.save(settingsPath());

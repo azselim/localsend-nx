@@ -45,6 +45,7 @@ struct Settings {
     bool checkUpdates = true;  // look for a newer release on GitHub at startup
     bool lookupTitles = true;  // fetch names and icons of incoming game packages from api.nlib.cc
     std::string language = "system";  // a code from romfs:/lang, or "system"
+    std::string lastVersion;          // the app version that ran last, for showing what's new after an update
     std::vector<FavoriteDevice> favorites;
     std::vector<TrustedBrowser> trustedBrowsers;
 

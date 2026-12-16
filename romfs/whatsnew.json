@@ -1,0 +1,55 @@
+{
+  "0.4.0": [
+    {
+      "icon": "install",
+      "title": {
+        "en": "Install .nsz and .xci",
+        "de": ".nsz und .xci installieren",
+        "es": "Instala .nsz y .xci",
+        "fr": "Installation des .nsz et .xci",
+        "ja": ".nsz と .xci のインストール"
+      },
+      "text": {
+        "en": "Compressed packages and game card images install as they arrive, like .nsp.",
+        "de": "Komprimierte Pakete und Spielkarten-Abbilder werden wie .nsp schon beim Empfang installiert.",
+        "es": "Los paquetes comprimidos y las imágenes de cartucho se instalan mientras llegan, como los .nsp.",
+        "fr": "Les paquets compressés et les images de cartouche s'installent dès leur arrivée, comme les .nsp.",
+        "ja": "圧縮パッケージとゲームカードイメージも、.nsp と同じく受信しながらインストールされます。"
+      }
+    },
+    {
+      "icon": "web",
+      "title": {
+        "en": "A new browser page",
+        "de": "Eine neue Browser-Seite",
+        "es": "Una nueva página para el navegador",
+        "fr": "Une nouvelle page web",
+        "ja": "新しいブラウザページ"
+      },
+      "text": {
+        "en": "See game names and icons before sending, remove files from the list, and choose SD card or system memory from your phone or PC.",
+        "de": "Sieh Spielnamen und Symbole vor dem Senden, entferne Dateien aus der Liste und wähle SD-Karte oder Systemspeicher direkt am Handy oder PC.",
+        "es": "Mira los nombres e iconos de los juegos antes de enviarlos, quita archivos de la lista y elige tarjeta SD o memoria del sistema desde el teléfono o el PC.",
+        "fr": "Vois le nom et l'icône des jeux avant l'envoi, retire des fichiers de la liste et choisis carte SD ou mémoire système depuis ton téléphone ou ton PC.",
+        "ja": "送る前にゲーム名とアイコンを確認し、リストからファイルを外し、SDカードか本体保存メモリーかをスマホやパソコンで選べます。"
+      }
+    },
+    {
+      "icon": "lock",
+      "title": {
+        "en": "Scan once, send without asking",
+        "de": "Einmal scannen, ohne Nachfrage senden",
+        "es": "Escanea una vez y envía sin confirmar",
+        "fr": "Scanne une fois, envoie sans confirmation",
+        "ja": "一度読み取れば確認なしで送信"
+      },
+      "text": {
+        "en": "A browser that scans the QR code is trusted, so you don't have to walk over to a docked Switch.",
+        "de": "Ein Browser, der den QR-Code scannt, ist vertrauenswürdig – du musst nicht mehr zur angedockten Switch laufen.",
+        "es": "Un navegador que escanea el código QR queda como de confianza, así que no tienes que ir hasta la Switch en la base.",
+        "fr": "Un navigateur qui scanne le QR code devient de confiance : plus besoin d'aller jusqu'à la Switch sur son socle.",
+        "ja": "QRコードを読み取ったブラウザは信頼済みになるので、ドックに置いたSwitchまで歩いて行く必要はありません。"
+      }
+    }
+  ]
+}

@@ -12,6 +12,7 @@
 #include "gfx.hpp"
 #include "i18n.hpp"
 #include "input.hpp"
+#include "json.hpp"
 #include "nro.hpp"
 #include "title_lookup.hpp"
 #include "updater.hpp"
@@ -62,7 +63,7 @@ public:
 private:
     enum class Ctx {
         Tabs, IncomingRequest, ReceiveProgress, SendProgress, Message, Share, WebReceive, Browser, Album, History, Log, Editor,
-        UpdatePrompt, PackagePrompt, PackageInstall, DowngradeQuestion,
+        UpdatePrompt, PackagePrompt, PackageInstall, DowngradeQuestion, WhatsNew,
     };
 
     struct Hint {
@@ -177,6 +178,7 @@ private:
     void renderIncomingRequest(Canvas& c);
     void renderProgress(Canvas& c, bool receiving);
     void renderMessage(Canvas& c);
+    void renderWhatsNew(Canvas& c);
     void renderBrowser(Canvas& c);
     void renderEditor(Canvas& c);
     void renderAlbum(Canvas& c);
@@ -236,7 +238,7 @@ private:
     ListView settingsList_;
     enum SettingsRow {
         RowAlias, RowLanguage, RowDiscoverable, RowQuickSave, RowQuickSaveFavorites, RowRequirePin, RowPin, RowSaveDir, RowSaveSubfolder, RowLookupTitles, RowTrustedBrowsers, RowPort,
-        RowEncryption, RowMulticast, RowDebugLog, RowUpdate, RowCheckUpdates, RowViewLog, RowTroubleshoot, RowDevice, RowIp, RowFingerprint, RowVersion,
+        RowEncryption, RowMulticast, RowDebugLog, RowUpdate, RowCheckUpdates, RowWhatsNew, RowViewLog, RowTroubleshoot, RowDevice, RowIp, RowFingerprint, RowVersion,
     };
     // The setting at each position of the Settings list, -1 for section headers. Filled while rendering.
     std::vector<int> settingsRows_;
@@ -380,6 +382,17 @@ private:
     void renderShare(Canvas& c);
     void renderWebReceive(Canvas& c);
     void shareHints(std::vector<Hint>& h);
+
+    // What's new: release notes from romfs:/whatsnew.json, shown once after an update.
+    void loadWhatsNew(const std::string& dir);
+    void openWhatsNew(const std::string& fromVersion);
+    void closeWhatsNew();
+    std::string version_;
+    json::Value notes_;              // {"0.4.0": [{"icon", "title": {lang: text}, "text": {lang: text}}]}
+    std::vector<std::string> notesShown_;  // versions in the open dialog, newest first
+    std::string notesFrom_;          // the version updated from, empty when opened from Settings
+    bool whatsNewOpen_ = false;
+    ListView whatsNewScroll_;
     ls::Share share_;
     int visitorButton_ = 1;
     bool webReceiveOpen_ = false;

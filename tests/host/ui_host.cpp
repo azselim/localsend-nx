@@ -1103,6 +1103,25 @@ int main(int argc, char** argv) {
     core.cancelSend();
     close(listener);
 
+    // The first launch after an update shows what's new in it, and only that once.
+    {
+        ls::Settings st = core.settings();
+        st.lastVersion = "0.3.1";
+        core.applySettings(st);
+        setenv("LSNX_VERSION", "0.4.0", 1);
+        ui::App updated(core, font, services);
+        updated.loadAssets("romfs");
+        frame(updated);
+        savePng(outDir + "/24-whats-new.png");
+        press(updated, ui::BtnA);
+        printf("what's new is shown once: %s\n", core.settings().lastVersion == "0.4.0" ? "ok" : "FAILED");
+        ui::App again(core, font, services);
+        again.loadAssets("romfs");
+        frame(again);
+        savePng(outDir + "/24b-after-whats-new.png");
+        unsetenv("LSNX_VERSION");
+    }
+
     core.stop();
     return 0;
 }

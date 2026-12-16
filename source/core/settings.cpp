@@ -28,6 +28,7 @@ bool Settings::load(const std::string& path) {
     language = v["language"].asString(language);
     checkUpdates = v["checkUpdates"].asBool(checkUpdates);
     lookupTitles = v["lookupTitles"].asBool(lookupTitles);
+    lastVersion = v["lastVersion"].asString(lastVersion);
     favorites.clear();
     for (const auto& f : v["favorites"].elements()) {
         FavoriteDevice fav;
@@ -70,6 +71,7 @@ bool Settings::save(const std::string& path) const {
     v.set("language", language);
     v.set("checkUpdates", checkUpdates);
     v.set("lookupTitles", lookupTitles);
+    v.set("lastVersion", lastVersion);
     json::Value favs = json::Value::array();
     for (const auto& f : favorites) {
         json::Value fv = json::Value::object();

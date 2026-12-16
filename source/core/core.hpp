@@ -158,6 +158,8 @@ public:
     void stop();
 
     Settings settings() const;
+    // Whether there were no settings when the app started, as on its first run.
+    bool firstRun() const { return firstRun_; }
     void applySettings(const Settings& s);
     DeviceInfo self() const;
     NetworkStatus networkStatus() const;
@@ -284,6 +286,7 @@ private:
     mutable std::mutex mutex_;
     std::atomic<bool> stop_{false};
     bool started_ = false;
+    bool firstRun_ = false;
     Settings settings_;
     std::string dataDir_;
 
