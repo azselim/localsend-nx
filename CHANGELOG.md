@@ -1,5 +1,28 @@
 # Changelog
 
+## 0.4.0 (2026-12-15)
+
+### New
+
+- **Install `.nsz` and `.xci`.** Compressed packages are decompressed as they arrive, and game card images install
+  like any other package, skipping the system update the card carries. Both install straight from the network, like
+  `.nsp`.
+- **A new browser page for "Receive via link".** Drop files on it, check the list and remove what you don't want
+  before sending. Each file shows its own progress and a transfer can be canceled. Shared files can be downloaded all
+  at once.
+- **Game details in the browser.** Games show their name, icon, type and version on the page before you send them.
+  The Switch's request shows them before you accept, too, including for homebrew forwarders.
+- **Choose where games install from the browser.** SD card or system memory, with the free space of each, or save them
+  as files. The choice is remembered, and the Switch then only asks to accept.
+- **Trusted browsers.** A browser that scans the QR code on the Switch is trusted, and so is one you choose "Always
+  accept" for. Trusted browsers send and install without a prompt and can download shared files right away. Settings
+  > Receive > Trusted browsers forgets them.
+- **What's new.** The first launch after an update shows what changed, and Settings > About > What's new shows it again.
+
+### Changed
+
+- `.nsp` files are called app packages rather than game packages, since they can also hold updates, DLC and homebrew.
+
 ## 0.3.1 (2026-12-09)
 
 ### Fixed
