@@ -16,7 +16,7 @@
   as files. The choice is remembered, and the Switch then only asks to accept.
 - **Trusted browsers.** A browser that scans the QR code on the Switch is trusted, and so is one you choose "Always
   accept" for. Trusted browsers send and install without a prompt and can download shared files right away. Settings
-  > Receive > Trusted browsers forgets them.
+  > Receive > Trusted browsers lists them with when each last sent files, and forgets one or all of them.
 - **What's new.** The first launch after an update shows what changed, and Settings > About > What's new shows it again.
 
 ### Changed

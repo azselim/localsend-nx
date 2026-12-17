@@ -1122,6 +1122,40 @@ int main(int argc, char** argv) {
         unsetenv("LSNX_VERSION");
     }
 
+    // Trusted browsers can be seen and forgotten one at a time.
+    {
+        ls::Settings st = core.settings();
+        int64_t now = int64_t(time(nullptr));
+        const char* names[] = {"Chrome on Mac", "Safari on iPhone", "Edge on Windows"};
+        int64_t added[] = {now - 2 * 86400, now - 5 * 86400, now - 17 * 86400};
+        int64_t used[] = {now - 600, now - 3 * 86400, 0};
+        st.trustedBrowsers.clear();
+        for (int i = 0; i < 3; i++) {
+            ls::TrustedBrowser b;
+            b.hash = std::string(64, char('a' + i));
+            b.name = names[i];
+            b.added = added[i];
+            b.lastUsed = used[i];
+            st.trustedBrowsers.push_back(b);
+        }
+        core.applySettings(st);
+        ui::App trusted(core, font, services);
+        trusted.loadAssets("romfs");
+        trusted.setTab(ui::App::Tab::Settings);
+        press(trusted, ui::BtnRight);
+        for (int i = 0; i < 3; i++) press(trusted, ui::BtnDown);
+        savePng(outDir + "/25-trusted-row.png");
+        press(trusted, ui::BtnA);
+        savePng(outDir + "/25b-trusted-browsers.png");
+        press(trusted, ui::BtnA);
+        savePng(outDir + "/25c-trusted-forget.png");
+        press(trusted, ui::BtnA);
+        frame(trusted);
+        savePng(outDir + "/25d-trusted-forgotten.png");
+        std::vector<ls::TrustedBrowser> left = core.settings().trustedBrowsers;
+        printf("forgets one trusted browser: %s\n", left.size() == 2 && left[0].name == "Safari on iPhone" ? "ok" : "FAILED");
+    }
+
     core.stop();
     return 0;
 }

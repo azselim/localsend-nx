@@ -50,6 +50,7 @@ bool Settings::load(const std::string& path) {
         if (t.hash.size() != 64) continue;
         t.name = b["name"].asString("");
         t.added = b["added"].asInt(0);
+        t.lastUsed = b["lastUsed"].asInt(0);
         trustedBrowsers.push_back(t);
     }
     return true;
@@ -91,6 +92,7 @@ bool Settings::save(const std::string& path) const {
         bv.set("hash", b.hash);
         bv.set("name", b.name);
         bv.set("added", (long long)b.added);
+        bv.set("lastUsed", (long long)b.lastUsed);
         browsers.push(bv);
     }
     v.set("trustedBrowsers", browsers);

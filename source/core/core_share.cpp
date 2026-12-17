@@ -377,17 +377,36 @@ std::string Core::webLink() const {
 
 static constexpr const char* kTrustCookie = "lsnx_trust";
 
-bool Core::trustedBrowser(const http::Request& req) const {
+// The hash of the trust cookie `req` carries, empty without one.
+static std::string trustHash(const http::Request& req) {
     std::string secret = util::cookie(req.headers.get("Cookie"), kTrustCookie);
-    if (secret.size() != 64) return false;
+    if (secret.size() != 64) return "";
     tls::Sha256 hash;
     hash.update(secret.data(), secret.size());
-    std::string hex = hash.finishHex();
+    return hash.finishHex();
+}
+
+bool Core::trustedBrowser(const http::Request& req) const {
+    std::string hex = trustHash(req);
+    if (hex.empty()) return false;
     std::lock_guard<std::mutex> lock(mutex_);
     for (const auto& b : settings_.trustedBrowsers) {
         if (util::iequals(b.hash, hex)) return true;
     }
     return false;
+}
+
+void Core::noteBrowserUsed(const http::Request& req) {
+    std::string hex = trustHash(req);
+    if (hex.empty()) return;
+    std::lock_guard<std::mutex> lock(mutex_);
+    for (auto& b : settings_.trustedBrowsers) {
+        if (util::iequals(b.hash, hex)) {
+            b.lastUsed = int64_t(time(nullptr));
+            settings_.save(settingsPath());
+            return;
+        }
+    }
 }
 
 std::string Core::trustBrowser(const http::Request& req) {
@@ -398,6 +417,7 @@ std::string Core::trustBrowser(const http::Request& req) {
     b.hash = hash.finishHex();
     b.name = util::browserName(req.headers.get("User-Agent"));
     b.added = int64_t(time(nullptr));
+    b.lastUsed = b.added;
     {
         std::lock_guard<std::mutex> lock(mutex_);
         settings_.trustedBrowsers.push_back(b);

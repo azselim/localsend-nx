@@ -63,7 +63,7 @@ public:
 private:
     enum class Ctx {
         Tabs, IncomingRequest, ReceiveProgress, SendProgress, Message, Share, WebReceive, Browser, Album, History, Log, Editor,
-        UpdatePrompt, PackagePrompt, PackageInstall, DowngradeQuestion, WhatsNew,
+        UpdatePrompt, PackagePrompt, PackageInstall, DowngradeQuestion, WhatsNew, TrustedBrowsers,
     };
 
     struct Hint {
@@ -399,6 +399,17 @@ private:
     std::string qrText_;
     std::vector<bool> qrModules_;
     int qrSize_ = 0;
+
+    // Trusted browsers, with the last row forgetting all of them
+    void openTrustedBrowsers();
+    void trustedActivate();
+    void forgetTrusted();
+    void trustedHints(std::vector<Hint>& h);
+    void renderTrustedBrowsers(Canvas& c);
+    bool trustedOpen_ = false;
+    ListView trustedList_;
+    int trustedConfirm_ = -1;  // the row whose "Forget?" dialog is open
+    int trustedButton_ = 1;    // 0 = Cancel, 1 = Forget
 
     // Log viewer
     void openLog();

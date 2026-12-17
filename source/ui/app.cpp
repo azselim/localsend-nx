@@ -202,6 +202,7 @@ App::Ctx App::context() const {
     if (browserOpen_) return Ctx::Browser;
     if (albumOpen_) return Ctx::Album;
     if (historyOpen_) return Ctx::History;
+    if (trustedOpen_) return Ctx::TrustedBrowsers;
     if (logOpen_) return Ctx::Log;
     if (editorOpen_) return Ctx::Editor;
     return Ctx::Tabs;
@@ -465,16 +466,7 @@ void App::activateSetting(int row) {
             s.saveSubfolder = s.saveSubfolder == "none" ? "sender" : s.saveSubfolder == "sender" ? "date" : "none";
             core_.applySettings(s);
             break;
-        case RowTrustedBrowsers:
-            if (s.trustedBrowsers.empty()) {
-                toast(tr("Browsers that scan the code in \"Receive from a browser\" are trusted"));
-            } else {
-                size_t n = s.trustedBrowsers.size();
-                s.trustedBrowsers.clear();
-                core_.applySettings(s);
-                toast(util::format(n == 1 ? tr("Forgot %zu browser. It will be asked about again.") : tr("Forgot %zu browsers. They will be asked about again."), n));
-            }
-            break;
+        case RowTrustedBrowsers: openTrustedBrowsers(); break;
         case RowPort:
             if (services_.editText(tr("Port"), std::to_string(s.port), value, 5, true)) {
                 int port = atoi(value.c_str());
@@ -1188,6 +1180,7 @@ std::vector<App::Hint> App::hints() {
         }
         case Ctx::Album: albumHints(h); break;
         case Ctx::History: historyHints(h); break;
+        case Ctx::TrustedBrowsers: trustedHints(h); break;
         case Ctx::Share: shareHints(h); break;
         case Ctx::WebReceive: h.push_back({'B', tr("Back"), [this] { webReceiveOpen_ = false; }}); break;
         case Ctx::Log:
@@ -1338,6 +1331,14 @@ void App::navigate(const Input& in) {
             if (dy) historyList_.move(dy);
             if (in.down & (BtnL | BtnZL)) historyList_.move(-6);
             if (in.down & (BtnR | BtnZR)) historyList_.move(6);
+            break;
+        case Ctx::TrustedBrowsers:
+            if (trustedConfirm_ >= 0) {
+                if (dx < 0) trustedButton_ = 0;
+                if (dx > 0) trustedButton_ = 1;
+            } else if (dy) {
+                trustedList_.move(dy);
+            }
             break;
         case Ctx::Editor:
             if (dy) editorList_.move(dy);

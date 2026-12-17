@@ -56,6 +56,7 @@ int main() {
     b.hash = std::string(64, 'a');
     b.name = "Chrome on Mac";
     b.added = 1797378456;
+    b.lastUsed = 1797465000;
     s.trustedBrowsers.push_back(b);
     b.hash = "short";
     s.trustedBrowsers.push_back(b);
@@ -65,7 +66,8 @@ int main() {
     check(loaded.trustedBrowsers.size() == 1, "keeps trusted browsers, skipping malformed ones");
     if (!loaded.trustedBrowsers.empty()) {
         const ls::TrustedBrowser& t = loaded.trustedBrowsers[0];
-        check(t.hash == std::string(64, 'a') && t.name == "Chrome on Mac" && t.added == 1797378456, "trusted browser details");
+        check(t.hash == std::string(64, 'a') && t.name == "Chrome on Mac" && t.added == 1797378456 && t.lastUsed == 1797465000,
+              "trusted browser details");
     }
 
     printf("%s\n", g_failures ? "FAILED" : "all passed");

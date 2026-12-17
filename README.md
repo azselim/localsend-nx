@@ -78,7 +78,7 @@ It's written in C++ against libnx, renders its own UI, and is meant to look and 
   system memory, or are saved as files, right from the browser.
 - **Trusted browsers**: a browser that scans the QR code on the Switch is trusted, and so is one you choose "Always
   accept" for. Trusted browsers send and install without a prompt on the Switch, which helps when it's docked across
-  the room, and can download shared files right away. Settings → Trusted browsers forgets them all. Trust is kept in a
+  the room, and can download shared files right away. Settings → Trusted browsers lists them and forgets one or all of them. Trust is kept in a
   cookie for the Switch's address, so a browser is asked about again if the Switch gets a new IP address.
 
 **Also**

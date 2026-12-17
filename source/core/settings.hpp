@@ -22,6 +22,7 @@ struct TrustedBrowser {
     std::string hash;  // SHA-256 of the secret, in hex
     std::string name;  // such as "Chrome on Mac"
     int64_t added = 0; // unix seconds
+    int64_t lastUsed = 0; // unix seconds of its last transfer, 0 if none
 };
 
 // Accept incoming transfers without asking: never, from favorite devices, or from anyone.

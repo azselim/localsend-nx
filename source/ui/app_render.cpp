@@ -56,6 +56,7 @@ void App::render(Canvas& c) {
         case Ctx::Browser: renderBrowser(c); break;
         case Ctx::Album: renderAlbum(c); break;
         case Ctx::History: renderHistory(c); break;
+        case Ctx::TrustedBrowsers: renderTrustedBrowsers(c); break;
         case Ctx::Log: renderLog(c); break;
         case Ctx::Share: renderShare(c); break;
         case Ctx::WebReceive: renderWebReceive(c); break;
@@ -359,12 +360,12 @@ void App::renderSettingsTab(Canvas& c) {
         {tr("Receive"), {
             {RowQuickSave, tr("Quick Save"), "", settings_.quickSave == ls::QuickSave::On ? 1 : 0, false},
             {RowQuickSaveFavorites, tr("Quick Save for \"Favorites\""), "", settings_.quickSave == ls::QuickSave::Favorites ? 1 : 0, false},
+            {RowTrustedBrowsers, tr("Trusted browsers"), trustedBrowsersLabel(), -1, false},
             {RowRequirePin, tr("Require PIN"), "", settings_.requirePin ? 1 : 0, false},
             {RowPin, tr("PIN"), settings_.pin.empty() ? tr("Not set") : std::string(settings_.pin.size(), '*'), -1, false},
             {RowSaveDir, tr("Save to folder"), settings_.saveDir, -1, false},
             {RowSaveSubfolder, tr("Subfolders"), settings_.saveSubfolder == "sender" ? tr("By sender") : settings_.saveSubfolder == "date" ? tr("By date") : tr("None"), -1, false},
             {RowLookupTitles, tr("Look up game info online"), "", settings_.lookupTitles ? 1 : 0, false},
-            {RowTrustedBrowsers, tr("Trusted browsers"), trustedBrowsersLabel(), -1, false},
         }},
         {tr("Network"), {
             {RowAlias, tr("Device name"), settings_.alias, -1, false},

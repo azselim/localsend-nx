@@ -361,6 +361,7 @@ void Core::handlePrepareUpload(net::Stream& s, http::BodyReader& body, const htt
         trust = trustChoice_ && incoming_.revision == revision && incoming_.canTrust;
     }
     std::string cookie = trust ? trustBrowser(req) : "";
+    if (trusted) noteBrowserUsed(req);
     if (!install && packageBytes > 0 && plat::freeSpace(st.saveDir, free) && needed + packageBytes > free) {
         std::string why = util::format("They need %s but only %s is free on the SD card.", util::formatSize(needed + packageBytes).c_str(),
                                        util::formatSize(free).c_str());

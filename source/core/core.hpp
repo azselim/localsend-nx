@@ -255,6 +255,8 @@ private:
     void handleWebPage(net::Stream& s, const http::Request& req, bool& keepAlive);
     // Whether the request carries the cookie of a trusted browser.
     bool trustedBrowser(const http::Request& req) const;
+    // Records that the trusted browser that sent `req` started a transfer.
+    void noteBrowserUsed(const http::Request& req);
     // Remembers the browser that sent `req`; returns the Set-Cookie header line it keeps the secret in.
     std::string trustBrowser(const http::Request& req);
     void handleLogo(net::Stream& s, bool& keepAlive);
