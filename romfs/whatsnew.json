@@ -44,11 +44,11 @@
         "ja": "一度読み取れば確認なしで送信"
       },
       "text": {
-        "en": "A browser that scans the QR code is trusted, so you don't have to walk over to a docked Switch.",
-        "de": "Ein Browser, der den QR-Code scannt, ist vertrauenswürdig – du musst nicht mehr zur angedockten Switch laufen.",
-        "es": "Un navegador que escanea el código QR queda como de confianza, así que no tienes que ir hasta la Switch en la base.",
-        "fr": "Un navigateur qui scanne le QR code devient de confiance : plus besoin d'aller jusqu'à la Switch sur son socle.",
-        "ja": "QRコードを読み取ったブラウザは信頼済みになるので、ドックに置いたSwitchまで歩いて行く必要はありません。"
+        "en": "A browser that scans the QR code is trusted, so you don't have to walk over to a docked Switch. Manage them in Settings > Trusted browsers.",
+        "de": "Ein Browser, der den QR-Code scannt, ist vertrauenswürdig – du musst nicht mehr zur angedockten Switch laufen. Verwalten kannst du sie unter Einstellungen > Vertrauenswürdige Browser.",
+        "es": "Un navegador que escanea el código QR queda como de confianza, así que no tienes que ir hasta la Switch en la base. Puedes gestionarlos en Ajustes > Navegadores de confianza.",
+        "fr": "Un navigateur qui scanne le QR code devient de confiance : plus besoin d'aller jusqu'à la Switch sur son socle. Gère-les dans Paramètres > Navigateurs de confiance.",
+        "ja": "QRコードを読み取ったブラウザは信頼済みになるので、ドックに置いたSwitchまで歩いて行く必要はありません。「設定」>「信頼済みのブラウザ」で管理できます。"
       }
     }
   ]
