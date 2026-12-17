@@ -26,7 +26,7 @@ header img{width:44px;height:44px}
 h1{font-size:22px;margin:0;font-weight:650;word-break:break-word}
 .dim{color:#9dadaa}.faint{color:#667774;font-size:13px}.err{color:#ff8e85}
 .card{background:#162120;border:1px solid #1f2c2a;border-radius:20px;padding:8px 20px 20px}
-.drop{border:2px dashed #2b3d3a;border-radius:16px;padding:44px 20px;text-align:center;margin-top:12px;transition:.15s}
+.drop{display:block;cursor:pointer;border:2px dashed #2b3d3a;border-radius:16px;padding:44px 20px;text-align:center;margin-top:12px;transition:.15s}
 .drop.over{border-color:#4fd1bf;background:#1a2e2b}
 .drop svg{width:44px;height:44px;color:#4fd1bf;margin-bottom:10px}
 .drop h2{font-size:18px;margin:0 0 4px;font-weight:600}
